@@ -71,7 +71,7 @@ if [[ "$VARIANT" == "update" && -n "$MODEL_SOURCE" ]]; then
     fail "update variant does not accept --model-source"
 fi
 
-COMMITTED_MODEL_MANIFEST="$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json"
+COMMITTED_MODEL_MANIFEST="$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json"
 [[ -f "$MODEL_MANIFEST" && ! -L "$MODEL_MANIFEST" ]] ||
     fail "model manifest is not a real file: $MODEL_MANIFEST"
 "$SCRIPT_DIR/check-production-model-manifest.sh" "$MODEL_MANIFEST"
@@ -103,7 +103,7 @@ CONTENTS="$APP/Contents"
 MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 FRAMEWORKS="$CONTENTS/Frameworks"
-MODEL_DESTINATION="$RESOURCES/models/gigaam-v3-rnnt-v1"
+MODEL_DESTINATION="$RESOURCES/models/gigaam-v4-rnnt-v1"
 LICENSE_SOURCE="licenses"
 LICENSE_DESTINATION="$RESOURCES/licenses"
 ICON_SOURCE="$REPO_ROOT/assets/PTT2me.icns"

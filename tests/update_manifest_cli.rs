@@ -9,7 +9,7 @@ use ed25519_dalek::SigningKey;
 
 const FULL_BYTES: &[u8] = b"full dmg integration fixture\n";
 const UPDATE_BYTES: &[u8] = b"update dmg integration fixture\n";
-const MODEL_MANIFEST_BYTES: &[u8] = b"{\"schema\":1,\"id\":\"gigaam-v3-rnnt-v1\",\"files\":[]}\n";
+const MODEL_MANIFEST_BYTES: &[u8] = b"{\"schema\":1,\"id\":\"gigaam-v4-rnnt-v1\",\"files\":[]}\n";
 fn assert_success(output: Output, operation: &str) {
     assert!(
         output.status.success(),
@@ -128,7 +128,7 @@ fn temporary_key_signing_and_cli_validation_cover_all_release_inputs() {
     let manifest = temp.path().join("stable.json");
     let full_dmg = temp.path().join("PTT2me-1.1.0-full-macos-arm64.dmg");
     let update_dmg = temp.path().join("PTT2me-1.1.0-update-macos-arm64.dmg");
-    let model_manifest = temp.path().join("gigaam-v3-rnnt-v1.json");
+    let model_manifest = temp.path().join("gigaam-v4-rnnt-v1.json");
 
     let signing_key = SigningKey::from_bytes(&[0x42; 32]);
     fs::write(
@@ -155,8 +155,8 @@ fn temporary_key_signing_and_cli_validation_cover_all_release_inputs() {
             "\"build\":202608011200,",
             "\"source_commit\":\"0123456789abcdef0123456789abcdef01234567\",",
             "\"minimum_macos\":\"13.0\",\"architecture\":\"arm64\",",
-            "\"required_model\":{\"id\":\"gigaam-v3-rnnt-v1\",",
-            "\"manifest_sha256\":\"4fa1a63b755a22d888ffe3e25d9c4cdbc8ea980b4808a9eb82bd2fc4fcce73c8\"},",
+            "\"required_model\":{\"id\":\"gigaam-v4-rnnt-v1\",",
+            "\"manifest_sha256\":\"855289caa5eff4d4fccb09fffcf67ad848ef8356bdcea0becf22ccd71ff75a56\"},",
             "\"fresh_install\":{",
             "\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v1.1.0/PTT2me-1.1.0-full-macos-arm64.dmg\",",
             "\"sha256\":\"f7b8b6f9d3736daae40951c3c069b8cc257f55174e991d133a3790ee49428834\",",

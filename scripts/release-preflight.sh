@@ -2,7 +2,7 @@
 set -euo pipefail
 
 readonly PRODUCT="PTT2me"
-readonly MODEL_ID="gigaam-v3-rnnt-v1"
+readonly MODEL_ID="gigaam-v4-rnnt-v1"
 readonly MINIMUM_MACOS_MAJOR=13
 readonly FIXED_RESERVE_BYTES=1073741824
 

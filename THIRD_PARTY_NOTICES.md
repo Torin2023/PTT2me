@@ -1,21 +1,21 @@
 # Third-party notices
 
-PTT2me 1.0.3 redistributes the following model and native runtime components.
+PTT2me 2.0.0 redistributes the following model and native runtime components.
 Their license texts and required notices are bundled under
 `Contents/Resources/licenses/`.
 
-## GigaAM v3 model bundle
+## GigaAM v4 model bundle
 
-- Component: GigaAM v3 punctuated Russian NeMo-transducer model
+- Component: GigaAM v4 punctuated Russian–English NeMo-transducer model
 - Exact converted bundle:
-  `sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16`
+  `sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28`
 - Original model project:
-  <https://huggingface.co/ai-sage/GigaAM-v3>
+  <https://huggingface.co/ai-sage/GigaAM-v4>
 - sherpa-onnx converted bundle:
-  <https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16>
+  <https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2>
 - Bundle license source:
-  <https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/raw/main/LICENSE>
-- License: MIT, Copyright (c) 2024 GigaChat Team
+  <https://github.com/salute-developers/GigaAM/blob/main/LICENSE>
+- License: MIT, Copyright (c) 2026 Giga
 - Included text: `licenses/GIGAAM-MIT.txt`
 
 ## sherpa-rs

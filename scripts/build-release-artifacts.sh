@@ -3,7 +3,7 @@ set -euo pipefail
 
 readonly PRODUCT="PTT2me"
 readonly TARGET="aarch64-apple-darwin"
-readonly MODEL_ID="gigaam-v3-rnnt-v1"
+readonly MODEL_ID="gigaam-v4-rnnt-v1"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly SCRIPT_DIR

@@ -89,7 +89,7 @@ esac
 readonly BUNDLE_VARIANT
 "$SCRIPT_DIR/check-bundle.sh" \
     --variant "$BUNDLE_VARIANT" \
-    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json" \
+    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json" \
     "$APP_PATH"
 
 CARGO_VERSION="$(awk -F '"' '/^version = "/ { print $2; exit }' Cargo.toml)"

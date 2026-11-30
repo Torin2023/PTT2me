@@ -17,7 +17,7 @@ trap 'rm -rf "$TEMP_ROOT"' EXIT
 MANIFEST="$TEMP_ROOT/model-manifest.json"
 FULL_RESOURCES="$TEMP_ROOT/full-resources"
 UPDATE_RESOURCES="$TEMP_ROOT/update-resources"
-MODEL_DIRECTORY="$FULL_RESOURCES/models/gigaam-v3-rnnt-v1"
+MODEL_DIRECTORY="$FULL_RESOURCES/models/gigaam-v4-rnnt-v1"
 
 mkdir -p "$MODEL_DIRECTORY" "$UPDATE_RESOURCES"
 printf '%s' 'enc' >"$MODEL_DIRECTORY/encoder.int8.onnx"
@@ -29,7 +29,7 @@ chmod 600 "$MODEL_DIRECTORY"/*
 printf '%s\n' \
     '{' \
     '  "schema": 1,' \
-    '  "id": "gigaam-v3-rnnt-v1",' \
+    '  "id": "gigaam-v4-rnnt-v1",' \
     '  "files": [' \
     '    {"name":"encoder.int8.onnx","size":3,"sha256":"5fb2ab76ed9bda034b192c48c7069359252fccda168d925acc0ae7d316c0b53e"},' \
     '    {"name":"decoder.onnx","size":3,"sha256":"e7502c799b8f76fbed077ff2cd55c906ab144d5b88ef09a71abc70b5fad601f1"},' \
@@ -201,7 +201,7 @@ create_update_bundle_fixture \
     "$ARM64_FIXTURE/libonnxruntime.1.17.1.dylib"
 "$REPO_ROOT/scripts/check-bundle.sh" \
     --variant update \
-    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json" \
+    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json" \
     "$THIN_BUNDLE"
 
 for universal_name in \
@@ -236,7 +236,7 @@ for universal_name in \
         "$universal_name architectures must be exactly arm64" \
         "$REPO_ROOT/scripts/check-bundle.sh" \
         --variant update \
-        --model-manifest "$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json" \
+        --model-manifest "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json" \
         "$UNIVERSAL_BUNDLE"
 done
 
@@ -249,8 +249,8 @@ mkdir -p \
     "$BUILD_FIXTURE_REPO/fake-tools"
 cp "$REPO_ROOT/Cargo.toml" "$BUILD_FIXTURE_REPO/Cargo.toml"
 cp "$REPO_ROOT/assets/PTT2me.icns" "$BUILD_FIXTURE_REPO/assets/PTT2me.icns"
-cp "$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json" \
-    "$BUILD_FIXTURE_REPO/models/manifests/gigaam-v3-rnnt-v1.json"
+cp "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json" \
+    "$BUILD_FIXTURE_REPO/models/manifests/gigaam-v4-rnnt-v1.json"
 cp "$REPO_ROOT"/licenses/* "$BUILD_FIXTURE_REPO/licenses/"
 for fixture_script in \
     build-app.sh \
@@ -289,7 +289,7 @@ env \
     "$BUILD_FIXTURE_REPO/scripts/build-app.sh" \
     --variant update \
     --model-manifest \
-    "$BUILD_FIXTURE_REPO/models/manifests/gigaam-v3-rnnt-v1.json" \
+    "$BUILD_FIXTURE_REPO/models/manifests/gigaam-v4-rnnt-v1.json" \
     --output "$PACKAGED_APP"
 expect_exact_architecture \
     arm64 "$PACKAGED_APP/Contents/Frameworks/libsherpa-onnx-c-api.dylib"
@@ -303,7 +303,7 @@ env \
     "$BUILD_FIXTURE_REPO/scripts/build-app.sh" \
     --variant update \
     --model-manifest \
-    "$BUILD_FIXTURE_REPO/models/manifests/gigaam-v3-rnnt-v1.json" \
+    "$BUILD_FIXTURE_REPO/models/manifests/gigaam-v4-rnnt-v1.json" \
     --output "$PACKAGED_THIN_APP"
 expect_exact_architecture \
     arm64 "$PACKAGED_THIN_APP/Contents/Frameworks/libsherpa-onnx-c-api.dylib"
@@ -323,13 +323,13 @@ expect_failure_containing \
     "$BUILD_FIXTURE_REPO/scripts/build-app.sh" \
     --variant update \
     --model-manifest \
-    "$BUILD_FIXTURE_REPO/models/manifests/gigaam-v3-rnnt-v1.json" \
+    "$BUILD_FIXTURE_REPO/models/manifests/gigaam-v4-rnnt-v1.json" \
     --output "$TEMP_ROOT/packaged-x86_64-input.app"
 
 "$CHECK_PRODUCTION_MANIFEST" \
-    "$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json"
+    "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json"
 WHITESPACE_MUTATION="$TEMP_ROOT/production-manifest-whitespace.json"
-cp "$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json" "$WHITESPACE_MUTATION"
+cp "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json" "$WHITESPACE_MUTATION"
 printf ' ' >>"$WHITESPACE_MUTATION"
 expect_failure_containing "production manifest SHA-256 mismatch" \
     "$CHECK_PRODUCTION_MANIFEST" "$WHITESPACE_MUTATION"
@@ -355,13 +355,13 @@ expect_failure_containing "git HEAD must be exactly 40 lowercase hexadecimal cha
     env PATH="$FAKE_TOOLS:$PATH" \
     "$REPO_ROOT/scripts/build-app.sh" \
     --variant update \
-    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json"
+    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json"
 
 expect_failure_containing "explicit build must be a valid 12-digit UTC calendar minute" \
     env PATH="$FAKE_TOOLS:$PATH" \
     "$REPO_ROOT/scripts/build-app.sh" \
     --variant update \
-    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json" \
+    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json" \
     --build invalid
 
 INVALID_IDENTITY_APP="$TEMP_ROOT/invalid-identity.app"
@@ -397,7 +397,7 @@ expect_failure_containing \
     env PATH="$FAKE_TOOLS:$PATH" \
     "$REPO_ROOT/scripts/check-bundle.sh" \
     --variant update \
-    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json" \
+    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json" \
     "$INVALID_IDENTITY_APP"
 
 grep -Fq 'Add :PTT2meSourceCommit string $SOURCE_COMMIT' \
@@ -472,7 +472,7 @@ expect_failure_containing "model entry is not a real file" \
 rm "$MODEL_DIRECTORY/tokens.txt"
 mv "$TEMP_ROOT/real-tokens.txt" "$MODEL_DIRECTORY/tokens.txt"
 
-PRODUCTION_MANIFEST="$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json"
+PRODUCTION_MANIFEST="$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json"
 OUTPUT_DIRECTORY="$TEMP_ROOT/existing-output.dmg"
 mkdir "$OUTPUT_DIRECTORY"
 expect_failure_containing "output path already exists" \

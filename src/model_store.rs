@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::model::ModelPaths;
 use crate::update_manifest::ModelAvailability;
 
-pub const MODEL_ID: &str = "gigaam-v3-rnnt-v1";
+pub const MODEL_ID: &str = "gigaam-v4-rnnt-v1";
 pub const MODEL_FILENAMES: [&str; 4] = [
     "encoder.int8.onnx",
     "decoder.onnx",
@@ -24,9 +24,9 @@ pub const MODEL_FILENAMES: [&str; 4] = [
     "tokens.txt",
 ];
 pub const EMBEDDED_MODEL_MANIFEST_BYTES: &[u8] =
-    include_bytes!("../models/manifests/gigaam-v3-rnnt-v1.json");
+    include_bytes!("../models/manifests/gigaam-v4-rnnt-v1.json");
 pub const PRODUCTION_MODEL_MANIFEST_SHA256: &str =
-    "d012004c0706adafdcfa05677f0c10679ef844810e2ebc297f9dc9689150b239";
+    "24ae3ea57cfc5d70ac9339ab845caed5f18f235c523d31c2219eb2404553103a";
 pub const MODEL_STORE_SPACE_RESERVE: u64 = 64 * 1024 * 1024;
 
 const MODELS_DIRECTORY: &str = "models";

@@ -1,9 +1,9 @@
 # PTT2me
 
 PTT2me is a minimal, fully local macOS menu-bar app: hold Fn/Globe, speak,
-release the key, and the recognized Russian text is inserted at the cursor's
-current location. Recognition uses one fixed GigaAM v3 model. A Full build
-contains that model for an offline first launch, then keeps the verified copy
+release the key, and the recognized text is inserted at the cursor's
+current location. The 2.0.0 source uses the offline Russian–English GigaAM v4
+RNN-T model. A Full build contains that model for an offline first launch, then keeps the verified copy
 outside the application bundle so later model-free Update builds can reuse it.
 Insertion uses Accessibility to validate the focused field and reject secure
 input, then sends ordinary text through the macOS pasteboard and Command-V.
@@ -16,6 +16,8 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 
 The current published version is Preview 1.4.0. The Full download, signed
 update channel, and menu snapshot below describe this version.
+This is not a published 2.0.0 update. When moving from a v3-only build to
+2.0.0, use Full for the first transition; a model-free Update cannot supply v4.
 
 Preview 1.4.0 adds measured Russian WER/CER, an optional faster recognition
 profile, additional native clipboard checks, clearer diagnostics and recovery
@@ -193,7 +195,7 @@ remaining moderate tooling advisories are recorded in
 ## Build
 
 Place these four non-empty build assets in
-`vendor/models/gigaam-v3-rnnt/`:
+`vendor/models/gigaam-v4-rnnt/`:
 
 ```text
 encoder.int8.onnx
@@ -207,8 +209,8 @@ Then run:
 ```bash
 scripts/build-app.sh \
   --variant full \
-  --model-manifest models/manifests/gigaam-v3-rnnt-v1.json \
-  --model-source vendor/models/gigaam-v3-rnnt
+  --model-manifest models/manifests/gigaam-v4-rnnt-v1.json \
+  --model-source vendor/models/gigaam-v4-rnnt
 ```
 
 The script builds only `aarch64-apple-darwin`, obtains the two native runtime
@@ -249,7 +251,7 @@ Pages always retains the independent verification of the published signed
 record and DMGs. No application test result substitutes for delivery verification.
 
 These checks compile and test the program; they do not download or substitute
-an ASR model. Release builds consume the fixed GigaAM v3 RNNT files supplied
+an ASR model. Release builds consume the fixed GigaAM v4 RNN-T files supplied
 locally at the release gate. Full contains them for bootstrap; Update does not.
 
 ## Release artifacts
@@ -287,8 +289,8 @@ scripts/build-release-artifacts.sh \
   --version X.Y.Z \
   --build YYYYMMDDHHMM \
   --source-commit COMMIT \
-  --model-manifest models/manifests/gigaam-v3-rnnt-v1.json \
-  --model-source /absolute/path/to/gigaam-v3-rnnt \
+  --model-manifest models/manifests/gigaam-v4-rnnt-v1.json \
+  --model-source /absolute/path/to/gigaam-v4-rnnt \
   --public-key updates/public-key.txt \
   --private-key /absolute/path/outside/git/private-key.txt \
   --published-at YYYY-MM-DDTHH:MM:SSZ \
@@ -312,7 +314,7 @@ scripts/verify-release-artifacts.sh \
   --update-checksum /absolute/path/to/release-set/PTT2me-X.Y.Z-update-macos-arm64.dmg.sha256 \
   --manifest /absolute/path/to/release-set/PTT2me-X.Y.Z-signed-update-manifest.json \
   --public-key updates/public-key.txt \
-  --model-manifest models/manifests/gigaam-v3-rnnt-v1.json \
+  --model-manifest models/manifests/gigaam-v4-rnnt-v1.json \
   --expected-tag vX.Y.Z
 ```
 
@@ -339,7 +341,7 @@ execution requires a macOS GUI session with Accessibility and event-posting
 access. Executing it is an optional, separately scoped diagnostic, not a release
 gate. Build-only does not prove successful insertion into real applications.
 
-## Updating (PTT2me 1.4.0)
+## Updating (currently published PTT2me 1.4.0)
 
 Preview 1.0.5 cannot discover this release. Versions 1.1.0 and 1.1.1 can check
 the signed stable channel, but their updater cannot download the build that
@@ -399,7 +401,7 @@ next launch resumes with the first missing permission.
 Starting with the published 1.1.0 build, PTT2me keeps:
 
 - the verified model below
-  `~/Library/Application Support/PTT2me/models/gigaam-v3-rnnt-v1/`;
+  `~/Library/Application Support/PTT2me/models/` (separate folders for v3 and v4);
 - the cached signed release record and verified downloaded DMGs below
   `~/Library/Caches/com.ptt2me.app/`;
 - trigger, threshold, `Пробел в конце`, last network-check timestamp, and

@@ -1,9 +1,9 @@
 [package]
 name = "ptt2me"
 default-run = "ptt2me"
-version = "1.4.0"
+version = "2.0.0"
 edition = "2021"
-description = "Minimal offline GigaAM v3 push-to-talk for macOS"
+description = "Minimal offline GigaAM v4 push-to-talk for macOS"
 
 [dependencies]
 base64 = "0.23"
