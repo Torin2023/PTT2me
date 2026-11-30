@@ -81,38 +81,44 @@ test("removes client JavaScript from the static GitHub Pages HTML", () => {
   assert.match(rewritten, /<main><h1>Говорите — текст уже там\.<\/h1><\/main>/);
 });
 
-test("moves streamed metadata into head and removes streaming scaffolding", () => {
-  const html = [
-    "<!DOCTYPE html><html><head>",
-    '<meta charSet="utf-8"/>',
-    "</head><body><main>PTT2me</main>",
-    '<div hidden=""><!--$?--><template id="B:0"></template><!--/$--></div>',
-    '<div hidden id="S:0"><div hidden="">',
-    "<title>PTT2me — локальная диктовка для macOS</title>",
-    '<meta name="description" content="Локальная диктовка.">',
-    '<meta property="og:title" content="PTT2me">',
-    '<meta name="twitter:card" content="summary_large_image">',
-    '<link data-vinext-streamed-icon="/:test:0" rel="icon" href="/favicon.svg">',
-    "<script>document.head.append(document.querySelector('link[rel=icon]'))</script>",
-    "</div></div></body></html>",
-  ].join("");
+for (const [mode, opening, closing] of [
+  ["streamed", '<div hidden id="S:0"><div hidden="">', "</div></div>"],
+  ["inline Suspense", '<div hidden=""><!--$--><div hidden="">', "</div><!--/$--></div>"],
+]) {
+  test(`moves ${mode} metadata into head and removes its wrappers`, () => {
+    const html = [
+      "<!DOCTYPE html><html><head>",
+      '<meta charSet="utf-8"/>',
+      "</head><body><main>PTT2me</main>",
+      '<div hidden=""><!--$?--><template id="B:0"></template><!--/$--></div>',
+      opening,
+      "<title>PTT2me — локальная диктовка для macOS</title>",
+      '<meta name="description" content="Локальная диктовка.">',
+      '<meta property="og:title" content="PTT2me">',
+      '<meta name="twitter:card" content="summary_large_image">',
+      '<link data-vinext-streamed-icon="/:test:0" rel="icon" href="/favicon.svg">',
+      "<script>document.head.append(document.querySelector('link[rel=icon]'))</script>",
+      closing,
+      "</body></html>",
+    ].join("");
 
-  const rewritten = rewritePageHtml(html, {
-    basePath: "/PTT2me",
-    origin: "https://torin2023.github.io",
+    const rewritten = rewritePageHtml(html, {
+      basePath: "/PTT2me",
+      origin: "https://torin2023.github.io",
+    });
+    const head = rewritten.match(/<head>([\s\S]*?)<\/head>/i)?.[1] ?? "";
+
+    assert.match(head, /<title>PTT2me — локальная диктовка для macOS<\/title>/);
+    assert.match(head, /<meta name="description" content="Локальная диктовка\.">/);
+    assert.match(head, /<meta property="og:title" content="PTT2me">/);
+    assert.match(head, /<meta name="twitter:card" content="summary_large_image">/);
+    assert.match(head, /<link rel="icon" href="\/PTT2me\/favicon\.svg">/);
+    assert.doesNotMatch(rewritten, /\bid="S:\d+"/i);
+    assert.doesNotMatch(rewritten, /\bid="B:\d+"/i);
+    assert.doesNotMatch(rewritten, /data-vinext-streamed-icon/i);
+    assert.doesNotMatch(rewritten, /<!--\$\??-->|<!--\/\$-->/);
   });
-  const head = rewritten.match(/<head>([\s\S]*?)<\/head>/i)?.[1] ?? "";
-
-  assert.match(head, /<title>PTT2me — локальная диктовка для macOS<\/title>/);
-  assert.match(head, /<meta name="description" content="Локальная диктовка\.">/);
-  assert.match(head, /<meta property="og:title" content="PTT2me">/);
-  assert.match(head, /<meta name="twitter:card" content="summary_large_image">/);
-  assert.match(head, /<link rel="icon" href="\/PTT2me\/favicon\.svg">/);
-  assert.doesNotMatch(rewritten, /\bid="S:\d+"/i);
-  assert.doesNotMatch(rewritten, /\bid="B:\d+"/i);
-  assert.doesNotMatch(rewritten, /data-vinext-streamed-icon/i);
-  assert.doesNotMatch(rewritten, /<!--\$\??-->|<!--\/\$-->/);
-});
+}
 
 test("exports a deployable static site without the server bundle", async () => {
   const outputDirectory = await mkdtemp(join(tmpdir(), "ptt2me-pages-test-"));

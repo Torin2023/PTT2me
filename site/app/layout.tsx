@@ -23,19 +23,19 @@ export async function generateMetadata(): Promise<Metadata> {
     metadataBase: new URL(origin),
     title: "PTT2me — локальная диктовка для macOS",
     description:
-      "PTT2me 1.4.0: локальная диктовка на Apple Silicon. Быстрый профиль распознавания, понятные ошибки и восстановление. Ad-hoc preview без Developer ID и нотариализации Apple.",
+      "Диктуйте сообщения и заметки по-русски. PTT2me превращает речь в текст прямо на вашем Mac, без интернета и аккаунта.",
     openGraph: {
       type: "website",
       locale: "ru_RU",
       title: "PTT2me — локальная диктовка для macOS",
       description:
-        "PTT2me 1.4.0: локальная диктовка на Apple Silicon. Быстрый профиль распознавания, понятные ошибки и восстановление. Ad-hoc preview без Developer ID и нотариализации Apple.",
+        "Диктуйте сообщения и заметки по-русски. PTT2me превращает речь в текст прямо на вашем Mac, без интернета и аккаунта.",
       images: [
         {
           url: "/og.png",
           width: 1200,
           height: 630,
-          alt: "PTT2me — Говорите, текст уже там",
+          alt: "PTT2me — локальная диктовка для macOS",
         },
       ],
     },
@@ -43,7 +43,7 @@ export async function generateMetadata(): Promise<Metadata> {
       card: "summary_large_image",
       title: "PTT2me — локальная диктовка для macOS",
       description:
-        "PTT2me 1.4.0: локальная диктовка на Apple Silicon. Быстрый профиль распознавания, понятные ошибки и восстановление. Ad-hoc preview без Developer ID и нотариализации Apple.",
+        "Диктуйте сообщения и заметки по-русски. PTT2me превращает речь в текст прямо на вашем Mac, без интернета и аккаунта.",
       images: ["/og.png"],
     },
     icons: {
