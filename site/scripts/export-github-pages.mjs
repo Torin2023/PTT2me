@@ -34,8 +34,10 @@ function normalizeBasePath(basePath) {
 function hoistStreamedHeadMetadata(html) {
   const metadata = [];
   let rewritten = html.replace(
-    /<div\b(?=[^>]*\bid=(["'])S:\d+\1)[^>]*>\s*<div\b(?=[^>]*\bhidden\b)[^>]*>([\s\S]*?)<\/div>\s*<\/div>/gi,
-    (segment, _quote, markup) => {
+    // React may stream the same metadata with a segment ID or resolve it
+    // inline in a hidden Suspense wrapper. Accept both before dropping scripts.
+    /<div\b(?=[^>]*(?:\sid=["']S:\d+["']|\shidden(?=[\s=>])))[^>]*>\s*(?:<!--\$-->\s*)?<div\b(?=[^>]*\shidden(?=[\s=>]))[^>]*>([\s\S]*?)<\/div>\s*(?:<!--\/\$-->\s*)?<\/div>/gi,
+    (segment, markup) => {
       const metadataMarkup = markup.replace(
         /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,
         "",

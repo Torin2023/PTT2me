@@ -4,111 +4,66 @@ import { access } from "node:fs/promises";
 import test from "node:test";
 
 const root = new URL("../", import.meta.url);
+const download = /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/download\/v1\.4\.0\/PTT2me-1\.4\.0-full-macos-arm64\.dmg/;
 
-const render = (path = "/") => renderWorker(root, path);
-
-test("renders the current PTT2me v1.4.0 product contract", async () => {
-  const response = await render();
+async function renderHome() {
+  const response = await renderWorker(root, "/");
   assert.equal(response.status, 200);
+  return response.text();
+}
 
-  const html = await response.text();
+test("introduces Russian dictation, links to the current download and states Mac requirements", async () => {
+  const html = await renderHome();
   assert.match(html, /<html[^>]*lang="ru"/i);
+  assert.match(html, /<title>PTT2me — локальная диктовка для macOS<\/title>/i);
   assert.match(
     html,
-    /<title>PTT2me — локальная диктовка для macOS<\/title>/i,
+    /<meta name="description" content="Диктуйте сообщения и заметки по-русски\./,
   );
-  assert.match(
-    html,
-    /<meta name="description" content="PTT2me 1\.4\.0:[^"]*локальная диктовка на Apple Silicon/,
-  );
-  assert.match(html, /Говорите —[\s\S]*текст уже там/);
+  assert.match(html, /Диктуйте вместо набора<span>\.<\/span>/);
+  assert.match(html, /сообщений, заметок и ответов/);
   assert.match(html, /Без облака/);
-  assert.match(html, /Микрофон/);
-  assert.match(html, /Preview 1\.4\.0/);
+  assert.match(html, /не отправляет аудио или распознанный текст в интернет/);
+  assert.match(html, /не хранит историю диктовок/);
+  assert.match(html, /М1 и новее|M1 и новее/);
+  assert.match(html, /macOS 13/);
   assert.match(html, /class="preview-badge">Preview 1\.4\.0<\/span>/);
-  assert.match(
-    html,
-    /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/download\/v1\.4\.0\/PTT2me-1\.4\.0-full-macos-arm64\.dmg/,
-  );
-  assert.match(
-    html,
-    /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/tag\/v1\.4\.0/,
-  );
-  assert.match(
-    html,
-    /0f506b3918f8140df39cffb08405639556b8034df70ab2869dc5a1dcc02b270a/,
-  );
-  assert.match(html, /поле, где находится курсор/);
-  assert.match(html, /Назначьте удобную клавишу/);
-  assert.match(html, /250, 500 и 750 мс/);
-  assert.match(html, /по умолчанию — 500 мс/);
-  assert.match(html, /Запись начинается сразу/);
-  assert.match(html, /нажатие оказалось коротким/);
-  assert.match(html, /Пробел в конце/);
-  assert.match(html, /Command-V/);
-  assert.match(html, /браузер/i);
-  assert.match(html, /contenteditable/);
-  assert.match(html, /Вставка в ChatGPT в этой версии ещё[\s\S]*не подтверждена сквозной автоматической проверкой/);
-  assert.doesNotMatch(html, /PTT2me-1\.0\.[234]-macos-arm64\.dmg/);
-  assert.doesNotMatch(
-    html,
-    /513ddace2ca4b8d8bc9f9e5da099cc238ea6476f559d376605b80c76a267e2f4/,
-  );
-  assert.doesNotMatch(
-    html,
-    /releases\/download\/v1\.4\.0\/[^"']+\.sha256/,
-  );
-  assert.doesNotMatch(
-    html,
-    /codex-preview|react-loading-skeleton|Your site is taking shape/i,
-  );
+  assert.match(html, download);
+  assert.match(html, /Скачать PTT2me 1\.4\.0/);
+  assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/v(?:1\.0\.[234]|2\.0\.0)\b/);
+  for (const target of ["how", "install", "updates"]) {
+    assert.match(html, new RegExp(`href="#${target}"`));
+    assert.match(html, new RegExp(`id="${target}"`));
+  }
 });
 
-test("documents the published 1.4.0 recovery update flow", async () => {
-  const response = await render();
-  assert.equal(response.status, 200);
+test("explains installation, macOS permission prompts and the old-version update exception", async () => {
+  const html = await renderHome();
+  assert.match(html, /Откройте скачанный DMG и перетащите PTT2me в «Программы»/);
+  for (const text of [/микрофону/, /мониторинг ввода/, /универсальный доступ/]) {
+    assert.match(html, text);
+  }
+  assert.match(html, /«Открыть всё равно»/);
+  assert.match(html, /Разрешите запуск только PTT2me\. Отключать защиту macOS не нужно/);
+  assert.match(html, /«Проверить обновления…»/);
+  assert.match(html, /«Скачать обновление…»/);
+  assert.match(html, /«Открыть DMG и выйти…»/);
+  assert.match(html, /После запуска выдайте разрешения заново/);
+  assert.match(html, /Если у вас версия 1\.1\.0 или 1\.1\.1/);
+  assert.match(html, /скачайте 1\.4\.0 по прямой ссылке/);
+  assert.match(html, /Встроенное обновление в этих версиях не сработает/);
+});
 
-  const html = await response.text();
-  assert.match(html, /PTT2me 1\.4\.0 опубликована/);
-  assert.match(html, /Версиям 1\.1\.0 и 1\.1\.1 нужен один ручной переход/);
-  assert.match(html, /прежний updater не может скачать сборку с собственным исправлением/);
-  assert.match(html, /через 60 секунд после запуска/);
-  assert.match(html, /не чаще одного раза в 24 часа/);
-  assert.match(html, /Проверить обновления…/);
-  assert.match(html, /Full DMG/);
-  assert.match(html, /Update DMG без модели/);
-  assert.match(html, /модель проверена/);
-  assert.match(
+test("keeps technical details off the product page and links to the published reference", async () => {
+  const html = await renderHome();
+  assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/tag\/v1\.4\.0/);
+  assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/blob\/v1\.4\.0\/README\.md/);
+  assert.doesNotMatch(
     html,
-    /~\/Library\/Application Support\/PTT2me\/models\/gigaam-v3-rnnt-v1\//,
+    /SHA-256|GigaAM|contenteditable|Command-V|Developer ID|tccutil|PermissionsResetForBuild|~\/Library\//i,
   );
-  assert.match(html, /Скачать обновление/);
-  assert.match(html, /GitHub Release/);
-  assert.match(html, /Открыть DMG и выйти…/);
-  assert.match(html, /замените PTT2me\.app через Finder/);
-  assert.match(html, /Открыть всё равно/);
-  assert.match(html, /сначала проверяет и подготавливает модель/);
-  assert.match(
-    html,
-    /Универсального доступа, Мониторинга ввода и Микрофона/,
-  );
-  assert.match(html, /Повторить сброс разрешений/);
-  assert.match(html, /выдайте три разрешения заново/);
-  assert.match(html, /Полное удаление/);
-  assert.match(html, /~\/Library\/Caches\/com\.ptt2me\.app\//);
-  assert.match(html, /~\/Library\/Preferences\/com\.ptt2me\.app\.plist/);
-
-  assert.doesNotMatch(html, /tccutil/i);
-  assert.doesNotMatch(html, /application_update/);
-  assert.match(html, /Скачать PTT2me 1\.4\.0/);
-  assert.match(html, /Версии начиная с 1\.1\.2 могут загрузить 1\.4\.0/);
-  assert.match(html, /Ручное тестирование не требуется для публикации/);
-  assert.match(html, /без Developer ID и[\s\S]*нотариализации Apple/);
-  assert.match(html, /175,1 МиБ/);
-  assert.match(html, /быстрый профиль[\s\S]*после перезапуска/);
-  assert.match(html, /Это не гарантирует совместимость/);
-  assert.match(html, /preview с ad-hoc подписью/);
-  assert.doesNotMatch(html, /Скачать PTT2me 1\.1\.1/);
+  assert.doesNotMatch(html, /releases\/download\/v1\.4\.0\/[^"']+\.sha256/);
+  assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);
 });
 
 test("removes the disposable starter preview", async () => {
