@@ -4,7 +4,7 @@ import { access } from "node:fs/promises";
 import test from "node:test";
 
 const root = new URL("../", import.meta.url);
-const download = /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/download\/v1\.4\.0\/PTT2me-1\.4\.0-full-macos-arm64\.dmg/;
+const download = /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/download\/v2\.0\.0\/PTT2me-2\.0\.0-full-macos-arm64\.dmg/;
 
 async function renderHome() {
   const response = await renderWorker(root, "/");
@@ -12,13 +12,13 @@ async function renderHome() {
   return response.text();
 }
 
-test("introduces Russian dictation, links to the current download and states Mac requirements", async () => {
+test("introduces Russian and English dictation, links to the current download and states Mac requirements", async () => {
   const html = await renderHome();
   assert.match(html, /<html[^>]*lang="ru"/i);
   assert.match(html, /<title>PTT2me — локальная диктовка для macOS<\/title>/i);
   assert.match(
     html,
-    /<meta name="description" content="Диктуйте сообщения и заметки по-русски\./,
+    /<meta name="description" content="Диктуйте сообщения и заметки по-русски или по-английски\./,
   );
   assert.match(html, /Диктуйте вместо набора<span>\.<\/span>/);
   assert.match(html, /сообщений, заметок и ответов/);
@@ -27,10 +27,10 @@ test("introduces Russian dictation, links to the current download and states Mac
   assert.match(html, /не хранит историю диктовок/);
   assert.match(html, /М1 и новее|M1 и новее/);
   assert.match(html, /macOS 13/);
-  assert.match(html, /class="preview-badge">Preview 1\.4\.0<\/span>/);
+  assert.match(html, /class="preview-badge">Preview 2\.0\.0<\/span>/);
   assert.match(html, download);
-  assert.match(html, /Скачать PTT2me 1\.4\.0/);
-  assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/v(?:1\.0\.[234]|2\.0\.0)\b/);
+  assert.match(html, /Скачать PTT2me 2\.0\.0/);
+  assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/v(?:1\.0\.[234]|1\.4\.0)\b/);
   for (const target of ["how", "install", "updates"]) {
     assert.match(html, new RegExp(`href="#${target}"`));
     assert.match(html, new RegExp(`id="${target}"`));
@@ -49,20 +49,20 @@ test("explains installation, macOS permission prompts and the old-version update
   assert.match(html, /«Скачать обновление…»/);
   assert.match(html, /«Открыть DMG и выйти…»/);
   assert.match(html, /После запуска выдайте разрешения заново/);
-  assert.match(html, /Если у вас версия 1\.1\.0 или 1\.1\.1/);
-  assert.match(html, /скачайте 1\.4\.0 по прямой ссылке/);
+  assert.match(html, /Если у вас версия 1\.0\.5, 1\.1\.0 или 1\.1\.1/);
+  assert.match(html, /скачайте 2\.0\.0 по прямой ссылке/);
   assert.match(html, /Встроенное обновление в этих версиях не сработает/);
 });
 
 test("keeps technical details off the product page and links to the published reference", async () => {
   const html = await renderHome();
-  assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/tag\/v1\.4\.0/);
-  assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/blob\/v1\.4\.0\/README\.md/);
+  assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/tag\/v2\.0\.0/);
+  assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/blob\/main\/README\.md/);
   assert.doesNotMatch(
     html,
     /SHA-256|GigaAM|contenteditable|Command-V|Developer ID|tccutil|PermissionsResetForBuild|~\/Library\//i,
   );
-  assert.doesNotMatch(html, /releases\/download\/v1\.4\.0\/[^"']+\.sha256/);
+  assert.doesNotMatch(html, /releases\/download\/v2\.0\.0\/[^"']+\.sha256/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);
 });
 

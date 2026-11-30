@@ -1,12 +1,12 @@
 const DOWNLOAD_URL =
-  "https://github.com/Torin2023/PTT2me/releases/download/v1.4.0/PTT2me-1.4.0-full-macos-arm64.dmg";
+  "https://github.com/Torin2023/PTT2me/releases/download/v2.0.0/PTT2me-2.0.0-full-macos-arm64.dmg";
 const REPOSITORY_URL = "https://github.com/Torin2023/PTT2me";
-const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v1.4.0`;
-const GUIDE_URL = `${REPOSITORY_URL}/blob/v1.4.0/README.md`;
+const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v2.0.0`;
+const GUIDE_URL = `${REPOSITORY_URL}/blob/main/README.md`;
 
 const steps = [
   ["01", "Удерживайте", "Поставьте курсор в поле ввода и удерживайте Fn или выбранную клавишу."],
-  ["02", "Говорите", "Продиктуйте текст по-русски в обычном темпе."],
+  ["02", "Говорите", "Диктуйте по-русски или по-английски в обычном темпе."],
   ["03", "Отпустите", "Дождитесь текста в нужном поле, не переключая окно."],
 ];
 
@@ -42,19 +42,19 @@ export default function Home() {
           <p className="eyebrow">
             <span className="eyebrow-line" aria-hidden="true" />
             Локальная диктовка для macOS
-            <span className="preview-badge">Preview 1.4.0</span>
+            <span className="preview-badge">Preview 2.0.0</span>
           </p>
           <h1>
             Диктуйте вместо набора<span>.</span>
           </h1>
           <p className="lede">
-            Зажмите клавишу, скажите фразу по-русски и отпустите.
+            Зажмите клавишу, скажите фразу по-русски или по-английски и отпустите.
             PTT2me превратит её в текст и вставит там, где стоит курсор.
             Для сообщений, заметок и ответов, которые проще сказать, чем набрать.
           </p>
           <div className="hero-actions">
             <a className="button" href={DOWNLOAD_URL}>
-              Скачать PTT2me 1.4.0
+              Скачать PTT2me 2.0.0
               <span aria-hidden="true">↘</span>
             </a>
             <a className="text-link" href="#install">
@@ -176,7 +176,7 @@ export default function Home() {
           <h2>Установите PTT2me</h2>
           <p>Для Mac с чипом Apple (M1 и новее) и macOS 13 Ventura или новее.</p>
           <a className="button" href={DOWNLOAD_URL}>
-            Скачать PTT2me 1.4.0
+            Скачать PTT2me 2.0.0
             <span aria-hidden="true">↘</span>
           </a>
         </div>
@@ -233,6 +233,7 @@ export default function Home() {
           <h2>Обновите приложение</h2>
         </div>
         <div className="update-flow">
+          <p>При переходе на 2.0.0 из старой версии выберите полную сборку: в ней уже есть всё для диктовки.</p>
           <ol>
             <li>В меню PTT2me выберите «Проверить обновления…».</li>
             <li>Если доступна новая версия, выберите «Скачать обновление…».</li>
@@ -242,8 +243,8 @@ export default function Home() {
             </li>
           </ol>
           <p className="update-legacy">
-            Если у вас версия 1.1.0 или 1.1.1,{" "}
-            <a href={DOWNLOAD_URL}>скачайте 1.4.0 по прямой ссылке</a> и замените приложение
+            Если у вас версия 1.0.5, 1.1.0 или 1.1.1,{" "}
+            <a href={DOWNLOAD_URL}>скачайте 2.0.0 по прямой ссылке</a> и замените приложение
             в «Программах». Встроенное обновление в этих версиях не сработает.
           </p>
         </div>
@@ -255,7 +256,7 @@ export default function Home() {
           PTT2me
         </a>
         <div>
-          <a href={RELEASE_URL}>О версии 1.4.0</a>
+          <a href={RELEASE_URL}>О версии 2.0.0</a>
           <a href={GUIDE_URL}>Документация</a>
           <a href={REPOSITORY_URL}>Исходный код</a>
         </div>
