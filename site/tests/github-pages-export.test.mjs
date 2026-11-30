@@ -132,7 +132,7 @@ test("exports a deployable static site without the server bundle", async () => {
     });
 
     const html = await readFile(join(outputDirectory, "index.html"), "utf8");
-    assert.match(html, /Preview 1\.4\.0/);
+    assert.match(html, /Preview 2\.0\.0/);
     assert.match(html, /\/PTT2me\/_next\/static\//);
     assert.doesNotMatch(html, /<script\b/i);
     assert.doesNotMatch(html, /rel="modulepreload"/i);

@@ -14,12 +14,11 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 - Apple Silicon (`arm64`) Mac
 - macOS 13 Ventura or newer
 
-The current published version is Preview 1.4.0. The Full download, signed
-update channel, and menu snapshot below describe this version.
-Source changes and signed downloads are published separately. When moving from a v3-only build to
-2.0.0, use Full for the first transition; a model-free Update cannot supply v4.
+The current published version is Preview 2.0.0 with GigaAM v4. The signed
+update channel offers the Full package when your current installation has
+only the v3 model.
 
-Preview 1.4.0 adds measured Russian WER/CER, an optional faster recognition
+Preview 1.4.0 introduced measured Russian WER/CER, an optional faster recognition
 profile, additional native clipboard checks, clearer diagnostics and recovery
 updates. See the [release plan and coverage limits](docs/release/NEXT_PREVIEW.md)
 and [benchmark methodology](docs/performance.md). The app remains ad-hoc signed,
@@ -107,7 +106,7 @@ The menu contains the trigger controls:
 
 ```text
 <status>
-PTT2me 1.4.0
+PTT2me 2.0.0
 Проверить обновления…
 Открыть настройки…   (only while a required permission is missing)
 Клавиша активации
@@ -128,7 +127,7 @@ PTT2me 1.4.0
 Выйти
 ```
 
-This menu snapshot describes the currently published Preview 1.4.0. The
+This menu snapshot describes Preview 2.0.0. The
 updater action changes when a signed release is available or downloaded.
 
 The status and version rows are informational. While a permission is missing,
@@ -159,38 +158,28 @@ CPU use for lower measured recognizer latency on the tested Mac; see
 
 ## Published release
 
-The current public download is the Preview 1.4.0 Full DMG:
-[PTT2me-1.4.0-full-macos-arm64.dmg](https://github.com/Torin2023/PTT2me/releases/download/v1.4.0/PTT2me-1.4.0-full-macos-arm64.dmg)
-(183,584,940 bytes / 175.1 MiB, SHA-256
-`0f506b3918f8140df39cffb08405639556b8034df70ab2869dc5a1dcc02b270a`).
-See the [v1.4.0 release page](https://github.com/Torin2023/PTT2me/releases/tag/v1.4.0)
-for the model-free Update DMG (11,380,018 bytes / 10.9 MiB), signed manifest
+The current public download is the Preview 2.0.0 Full DMG:
+[PTT2me-2.0.0-full-macos-arm64.dmg](https://github.com/Torin2023/PTT2me/releases/download/v2.0.0/PTT2me-2.0.0-full-macos-arm64.dmg)
+(184,239,577 bytes, SHA-256
+`40fc6545a0ba9185387772926d3e6cb5f831417e2c67d482e67d61891630c8dc`).
+See the [v2.0.0 release page](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.0)
+for the model-free Update DMG (11,371,733 bytes), signed manifest
 and checksum files.
 
-Version 1.4.0 adds an optional faster recognition profile, privacy-preserving
-error messages and verified Full repair from idle error states. Production
-clipboard transactions have additional native automatic coverage; pure runtime
-scheduling policy is separated from AppKit effects. The fixed GigaAM model and
-trusted Ed25519 update key are unchanged. Russian WER/CER and latency results
-are documented in [performance.md](docs/performance.md), with one-Mac and
-small read-speech corpus limitations.
+PTT2me 2.0.0 uses the offline Russian–English GigaAM v4 RNN-T model.
+The first transition from v3 uses Full. The [local comparison](docs/release/GIGAAM_V4.md)
+reports lower recognition time and unchanged word-error rate on the same
+16 Russian clips; it does not establish improved accuracy or insertion latency.
 
-[The complete macOS CI](https://github.com/Torin2023/PTT2me/actions/runs/41788508016)
-passed 505 Rust tests, native NSPasteboard checks, shell contracts, fmt,
-Clippy, a fresh strict RustSec audit and the AppKit/WebKit fixture build.
-The release builder and independent artifact verifier passed model smoke,
-Ed25519, hashes/sizes, DMG integrity, bundle identity, codesign and Full/Update
-Mach-O parity for source `97f9647be67e14f81b1f0012751d05e7b7582880`
-(build `202611040702`).
+Source `2c20f3144451d8cfbb09b8263da2e79c306d4dfc` (build `202611301820`) passed the automated release process,
+including model smoke and independent verification of the signed release
+record and both DMGs. The app is ad-hoc signed, without Developer ID
+or notarization.
 
-Manual testing is not a release or publication requirement. Finder installation
-and replacement, physical Fn/Globe, TCC grant/migration, real microphone/live
-dictation, third-party Command-V and the complete user updater cycle remain
-unverified. Private NSPasteboard tests, a fake opener and a build-only GUI
-fixture do not establish those end-to-end outcomes. The app is ad-hoc signed,
-without Apple Developer ID or notarization. Site dependency audit results and
-remaining moderate tooling advisories are recorded in
-[SITE_DEPENDENCY_REFRESH.md](docs/release/SITE_DEPENDENCY_REFRESH.md).
+Manual testing is not a release or publication requirement. Finder
+replacement, physical Fn/Globe, permission migration, live microphone
+dictation, paste into third-party apps, and the complete updater cycle
+remain unverified end to end.
 
 ## Build
 
@@ -273,7 +262,7 @@ use Full only. Update is selected only inside an already installed PTT2me.
 The release coordinator requires an explicit stable version, 12-digit UTC
 build, exact clean `HEAD`, model source, committed model manifest, publication
 timestamp, and matching key pair. The private signing key must remain outside
-Git. The currently published stable package version is exactly 1.4.0.
+Git. The currently published package version is 2.0.0.
 
 ### Reproducible release gates
 
@@ -341,11 +330,11 @@ execution requires a macOS GUI session with Accessibility and event-posting
 access. Executing it is an optional, separately scoped diagnostic, not a release
 gate. Build-only does not prove successful insertion into real applications.
 
-## Updating (currently published PTT2me 1.4.0)
+## Updating (PTT2me 2.0.0)
 
 Preview 1.0.5 cannot discover this release. Versions 1.1.0 and 1.1.1 can check
 the signed stable channel, but their updater cannot download the build that
-contains its fix. Replace any of these versions once with the published 1.4.0
+contains its fix. Replace any of these versions once with the published 2.0.0
 Full DMG. Starting with 1.1.2, PTT2me can download subsequent signed updates
 through the flow described below.
 
@@ -361,8 +350,9 @@ through the flow described below.
   are verified before use.
 - A fresh installation always uses Full. The running app selects the
   model-free Update only after verifying the exact external model at
-  `~/Library/Application Support/PTT2me/models/gigaam-v3-rnnt-v1/`.
-  A missing, changed, or invalid model selects Full instead.
+  `~/Library/Application Support/PTT2me/models/gigaam-v4-rnnt-v1/`.
+  A missing, changed, or invalid model selects Full instead. An app that still
+  uses only v3 also selects Full for the transition.
 - Replacing `PTT2me.app` does not remove the external model. Full provisions it
   when needed; Update reuses it only after verification.
 
