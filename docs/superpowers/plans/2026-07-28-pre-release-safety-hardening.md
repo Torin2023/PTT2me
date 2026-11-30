@@ -1,5 +1,9 @@
 # PTT2me Pre-release Safety Hardening Implementation Plan
 
+> **Исторический документ.** Ручной P0, ручной прогон и согласование их
+> пропуска больше не являются условиями выпуска. Действуют только
+> [автоматические проверки выпуска](../../release/AUTOMATED_RELEASE.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Close the QA release blockers by inserting through the current focused field, restoring clipboard state safely on every exit path, preserving short Fn/Globe for macOS, and exposing repeatable permission recovery.

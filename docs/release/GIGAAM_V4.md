@@ -11,6 +11,9 @@ cannot verify v4 as its existing model. Full provisions the v4 model in a new
 directory, without changing the v3 directory. A later model-free Update can
 reuse a verified v4 model. No recognition engine or decoding profile changed.
 
+The [automated release process](AUTOMATED_RELEASE.md) applies. No manual
+run, checklist, or waiver is required.
+
 ## Local recognition comparison, 2026-11-30
 
 Both runs used the same Apple Silicon Mac, two CPU threads, one warmup and

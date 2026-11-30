@@ -1,5 +1,9 @@
 # PTT2me Audit Remediation Design
 
+> **Исторический документ.** Ручной P0, ручной прогон и согласование их
+> пропуска больше не являются условиями выпуска. Действуют только
+> [автоматические проверки выпуска](../../release/AUTOMATED_RELEASE.md).
+
 ## Goal
 
 Remove the two runtime risks and two delivery gaps confirmed by the 2026-07-27

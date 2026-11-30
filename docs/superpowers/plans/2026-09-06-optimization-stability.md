@@ -1,5 +1,9 @@
 # PTT2me optimization and stabilization execution
 
+> **Исторический документ.** Ручной P0, ручной прогон и согласование их
+> пропуска больше не являются условиями выпуска. Действуют только
+> [автоматические проверки выпуска](../../release/AUTOMATED_RELEASE.md).
+
 Spec: docs/superpowers/specs/2026-09-06-optimization-stability-design.md
 Base: ca2a465540aa2377aeba0937d476e5a9bafdc0ae
 Goal: implement separately committed improvements, investigate/fix ChatGPT insertion, combined verification and 1.3.0 preview release.

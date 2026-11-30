@@ -1,5 +1,9 @@
 # Стабилизация release-контура PTT2me — план реализации
 
+> **Исторический документ.** Ручной P0, ручной прогон и согласование их
+> пропуска больше не являются условиями выпуска. Действуют только
+> [автоматические проверки выпуска](../../release/AUTOMATED_RELEASE.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Цель:** добавить fail-closed preflight, независимую read-only проверку готового Full/Update release-набора, shell contract tests, CI gate и ручной P0 checklist без изменения пользовательского поведения PTT2me.
