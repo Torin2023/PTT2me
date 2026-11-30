@@ -16,7 +16,7 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 
 The current published version is Preview 1.4.0. The Full download, signed
 update channel, and menu snapshot below describe this version.
-This is not a published 2.0.0 update. When moving from a v3-only build to
+Source changes and signed downloads are published separately. When moving from a v3-only build to
 2.0.0, use Full for the first transition; a model-free Update cannot supply v4.
 
 Preview 1.4.0 adds measured Russian WER/CER, an optional faster recognition
