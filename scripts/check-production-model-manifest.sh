@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-readonly EXPECTED_SHA256="d012004c0706adafdcfa05677f0c10679ef844810e2ebc297f9dc9689150b239"
+readonly EXPECTED_SHA256="24ae3ea57cfc5d70ac9339ab845caed5f18f235c523d31c2219eb2404553103a"
 
 fail() {
     echo "PTT2me production model manifest check failed: $*" >&2

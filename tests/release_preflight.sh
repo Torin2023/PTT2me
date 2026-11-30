@@ -112,11 +112,11 @@ write_fixture_repo() {
     printf '%s' 'join' >"$MODEL_SOURCE/joiner.onnx"
     printf '%s' 'tok' >"$MODEL_SOURCE/tokens.txt"
     chmod 600 "$MODEL_SOURCE"/*
-    MODEL_MANIFEST="$FIXTURE_REPO/models/manifests/gigaam-v3-rnnt-v1.json"
+    MODEL_MANIFEST="$FIXTURE_REPO/models/manifests/gigaam-v4-rnnt-v1.json"
     printf '%s\n' \
         '{' \
         '  "schema": 1,' \
-        '  "id": "gigaam-v3-rnnt-v1",' \
+        '  "id": "gigaam-v4-rnnt-v1",' \
         '  "files": [' \
         '    {"name":"encoder.int8.onnx","size":3,"sha256":"5fb2ab76ed9bda034b192c48c7069359252fccda168d925acc0ae7d316c0b53e"},' \
         '    {"name":"decoder.onnx","size":3,"sha256":"e7502c799b8f76fbed077ff2cd55c906ab144d5b88ef09a71abc70b5fad601f1"},' \

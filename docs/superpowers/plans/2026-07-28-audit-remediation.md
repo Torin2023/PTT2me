@@ -1,5 +1,9 @@
 # PTT2me Audit Remediation Implementation Plan
 
+> **Исторический документ.** Ручной P0, ручной прогон и согласование их
+> пропуска больше не являются условиями выпуска. Действуют только
+> [автоматические проверки выпуска](../../release/AUTOMATED_RELEASE.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Remove realtime allocation and main-run-loop blocking, bound bundled-model smoke initialization, and add an executable CI/release verification path.

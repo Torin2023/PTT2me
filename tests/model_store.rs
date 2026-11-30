@@ -22,7 +22,7 @@ const TOKENS: &[u8] = b"tok";
 
 const FIXTURE_MANIFEST: &str = r#"{
   "schema": 1,
-  "id": "gigaam-v3-rnnt-v1",
+  "id": "gigaam-v4-rnnt-v1",
   "files": [
     {
       "name": "encoder.int8.onnx",
@@ -170,32 +170,32 @@ fn embedded_manifest_matches_the_committed_production_contract() {
     assert_eq!(manifest.schema(), 1);
     assert_eq!(manifest.id(), MODEL_ID);
     assert_eq!(manifest.files().len(), 4);
-    assert_eq!(manifest.total_size().unwrap(), 231_897_202);
+    assert_eq!(manifest.total_size().unwrap(), 247_400_177);
 
     let files = manifest.files();
     assert_eq!(files[0].name(), "encoder.int8.onnx");
-    assert_eq!(files[0].size(), 224_570_820);
+    assert_eq!(files[0].size(), 240_077_125);
     assert_eq!(
         files[0].sha256(),
-        "369f35a71bf288d3b8e0391fabd8dba5f2314088d440bca474056b7b4b6e66bf"
+        "fb46dc31e87e4984dae9a2505dceb2cb9bf7b45dc12992dd09425dc0a773ce9d"
     );
     assert_eq!(files[1].name(), "decoder.onnx");
-    assert_eq!(files[1].size(), 4_600_132);
+    assert_eq!(files[1].size(), 4_600_143);
     assert_eq!(
         files[1].sha256(),
-        "38fc7475443ea2a26f63211ca350f73ac50fff824ab7a3876ee2bd610c53bbc4"
+        "af4b2b18119edd8886f7f1707e425fdf6d33b04fecee10694946c097b75073d2"
     );
     assert_eq!(files[2].name(), "joiner.onnx");
-    assert_eq!(files[2].size(), 2_712_896);
+    assert_eq!(files[2].size(), 2_712_927);
     assert_eq!(
         files[2].sha256(),
-        "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c"
+        "5dd00da87105cefba92ee239a04d6e1fdb8b22c3e8240223aa435da732828aee"
     );
     assert_eq!(files[3].name(), "tokens.txt");
-    assert_eq!(files[3].size(), 13_354);
+    assert_eq!(files[3].size(), 9_982);
     assert_eq!(
         files[3].sha256(),
-        "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7"
+        "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923"
     );
 }
 
@@ -203,7 +203,7 @@ fn embedded_manifest_matches_the_committed_production_contract() {
 fn production_manifest_exact_byte_gate_rejects_whitespace_only_mutation() {
     assert_eq!(
         PRODUCTION_MODEL_MANIFEST_SHA256,
-        "d012004c0706adafdcfa05677f0c10679ef844810e2ebc297f9dc9689150b239"
+        "24ae3ea57cfc5d70ac9339ab845caed5f18f235c523d31c2219eb2404553103a"
     );
     assert!(validate_production_model_manifest(EMBEDDED_MODEL_MANIFEST_BYTES).is_ok());
 
@@ -214,6 +214,43 @@ fn production_manifest_exact_byte_gate_rejects_whitespace_only_mutation() {
         validate_production_model_manifest(&whitespace_mutation),
         Err(ModelManifestError::ProductionDigestMismatch { .. })
     ));
+}
+
+#[test]
+fn v3_only_store_requires_full_and_provisions_v4_alongside_v3() {
+    let temp = TempDir::new().unwrap();
+    let support = temp.path().join("PTT2me");
+    let previous = support.join("models/gigaam-v3-rnnt-v1");
+    let bundle = temp.path().join("full-model");
+    write_valid_model(&previous);
+    write_valid_model(&bundle);
+
+    let legacy_manifest = include_bytes!("../models/manifests/gigaam-v3-rnnt-v1.json");
+    assert!(matches!(
+        ModelManifest::from_bytes(legacy_manifest),
+        Err(ModelManifestError::UnexpectedModelId(_))
+    ));
+    assert!(matches!(
+        resolve_model_paths(&support, None),
+        Err(ModelStoreError::RepairRequired)
+    ));
+
+    let manifest = fixture_manifest();
+    let verified = resolve_model_with_boundary(
+        &support,
+        Some(&bundle),
+        &manifest,
+        &SystemModelStoreBoundary,
+    )
+    .unwrap();
+    let v4 = model_directory(&support);
+    assert_ne!(v4, previous);
+    assert_eq!(verified.paths().encoder(), v4.join("encoder.int8.onnx"));
+    assert_eq!(
+        fs::read(previous.join("encoder.int8.onnx")).unwrap(),
+        ENCODER
+    );
+    assert_eq!(fs::read(v4.join("tokens.txt")).unwrap(), TOKENS);
 }
 
 #[test]

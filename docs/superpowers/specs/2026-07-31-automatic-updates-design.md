@@ -1,5 +1,9 @@
 # PTT2me Automatic Update Discovery Design
 
+> **Исторический документ.** Ручной P0, ручной прогон и согласование их
+> пропуска больше не являются условиями выпуска. Действуют только
+> [автоматические проверки выпуска](../../release/AUTOMATED_RELEASE.md).
+
 ## Status
 
 Revised after the 2026-07-31 implementation-plan audit. The original design

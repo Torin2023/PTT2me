@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-readonly MODEL_ID="gigaam-v3-rnnt-v1"
+readonly MODEL_ID="gigaam-v4-rnnt-v1"
 
 fail() {
     echo "PTT2me model variant check failed: $*" >&2

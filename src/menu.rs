@@ -1194,7 +1194,7 @@ mod tests {
             source_commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
             minimum_macos: MacOsVersion::parse("13.0").unwrap(),
             required_model: RequiredModel {
-                id: "gigaam-v3-rnnt-v1".to_owned(),
+                id: "gigaam-v4-rnnt-v1".to_owned(),
                 manifest_sha256:
                     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                         .to_owned(),

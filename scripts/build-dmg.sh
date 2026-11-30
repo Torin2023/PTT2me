@@ -78,7 +78,7 @@ fi
     fail "checksum path already exists: $CHECKSUM_PATH"
 
 cd -- "$REPO_ROOT"
-COMMITTED_MODEL_MANIFEST="$REPO_ROOT/models/manifests/gigaam-v3-rnnt-v1.json"
+COMMITTED_MODEL_MANIFEST="$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json"
 "$SCRIPT_DIR/check-production-model-manifest.sh" "$MODEL_MANIFEST"
 cmp -s "$COMMITTED_MODEL_MANIFEST" "$MODEL_MANIFEST" ||
     fail "--model-manifest must match the committed exact bytes"

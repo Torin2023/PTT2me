@@ -1,5 +1,9 @@
 # PTT2me Pre-release Safety Hardening Design
 
+> **Исторический документ.** Ручной P0, ручной прогон и согласование их
+> пропуска больше не являются условиями выпуска. Действуют только
+> [автоматические проверки выпуска](../../release/AUTOMATED_RELEASE.md).
+
 **Date:** 2026-07-28
 **Target release:** 1.0.3
 **Status:** Approved
