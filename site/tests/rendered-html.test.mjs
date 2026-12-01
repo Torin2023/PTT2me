@@ -18,11 +18,16 @@ test("introduces Russian and English dictation, links to the current download an
   assert.match(html, /<title>PTT2me — локальная диктовка для macOS<\/title>/i);
   assert.match(
     html,
-    /<meta name="description" content="Диктуйте сообщения и заметки по-русски или по-английски\./,
+    /<meta name="description" content="Диктуйте сообщения и заметки по-русски или по-английски\.[^"]*GigaAM v4[^"]*">/,
   );
+  assert.match(html, /<meta property="og:description" content="[^"]*GigaAM v4[^"]*">/);
+  assert.match(html, /<meta name="twitter:description" content="[^"]*GigaAM v4[^"]*">/);
   assert.match(html, /Диктуйте вместо набора<span>\.<\/span>/);
   assert.match(html, /сообщений, заметок и ответов/);
-  assert.match(html, /Без облака/);
+  assert.match(
+    html,
+    /<h2>Без облака<\/h2>\s*<p>PTT2me использует нейросетевую модель распознавания речи\s*<strong>GigaAM v4<\/strong>/,
+  );
   assert.match(html, /не отправляет аудио или распознанный текст в интернет/);
   assert.match(html, /не хранит историю диктовок/);
   assert.match(html, /М1 и новее|M1 и новее/);
@@ -60,7 +65,7 @@ test("keeps technical details off the product page and links to the published re
   assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/blob\/main\/README\.md/);
   assert.doesNotMatch(
     html,
-    /SHA-256|GigaAM|contenteditable|Command-V|Developer ID|tccutil|PermissionsResetForBuild|~\/Library\//i,
+    /SHA-256|RNN-T|contenteditable|Command-V|Developer ID|tccutil|PermissionsResetForBuild|~\/Library\//i,
   );
   assert.doesNotMatch(html, /releases\/download\/v2\.0\.1\/[^"']+\.sha256/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);
