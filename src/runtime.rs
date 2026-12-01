@@ -32,7 +32,7 @@ use crate::audio_task::AudioPreparationTask;
 use crate::constants::{MAX_CAPTURE_MS, RELEASE_GRACE_MS};
 use crate::event_wake::{EventNotifier, EventSource, TerminalSender};
 use crate::hotkey::{AssignmentEpoch, HotkeyControl, HotkeyListener, HotkeySignal};
-use crate::inserter::{InsertError, PASTEBOARD_RESTORE_DELAY_MS, PASTEBOARD_SETTLE_DELAY_MS};
+use crate::inserter::{InsertError, PASTEBOARD_SETTLE_DELAY_MS};
 use crate::menu::{MenuAction, UpdaterMenuAction};
 use crate::menu::{MenuBar, MenuCommand, MenuReadiness};
 use crate::model::{resources_dir_from_executable, ModelPaths};
@@ -41,8 +41,8 @@ use crate::model_store::{
     verify_model_directory, ModelStoreError, VerifiedModel,
 };
 use crate::output_preferences::{
-    OutputPreferenceController, OutputPreferenceError, OutputPreferenceRepository,
-    RawOutputPreferenceStore, SystemOutputPreferenceStore,
+    ClipboardRestoreDelay, OutputPreferenceController, OutputPreferenceError,
+    OutputPreferenceRepository, RawOutputPreferenceStore, SystemOutputPreferenceStore,
 };
 use crate::performance_diagnostics;
 use crate::permission_migration::{
@@ -260,6 +260,7 @@ impl<R: RawPreferenceStore> RuntimePreferences<R> {
             MenuCommand::SetThreshold(threshold) => self.current.threshold = threshold,
             MenuCommand::BeginTriggerAssignment { .. }
             | MenuCommand::SetAppendSpace(_)
+            | MenuCommand::SetClipboardRestoreDelay(_)
             | MenuCommand::SetAsrProfile(_)
             | MenuCommand::Boundary(_) => return Err(()),
         }
@@ -286,6 +287,7 @@ fn apply_output_menu_command<R: RawOutputPreferenceStore>(
 ) -> Result<(), OutputPreferenceError> {
     match command {
         MenuCommand::SetAppendSpace(value) => preferences.set_append_space(value),
+        MenuCommand::SetClipboardRestoreDelay(value) => preferences.set_restore_delay(value),
         _ => Ok(()),
     }
 }
@@ -458,12 +460,19 @@ enum TimerKind {
     CaptureLimit,
     RetryInsertion,
     PasteCommand(u64),
+    ConfirmPaste(u64),
     RestorePasteboard(u64),
     ResetError,
 }
 
 trait PasteInsertion {
     fn paste(&mut self) -> Result<(), InsertError>;
+    fn can_confirm_paste(&self) -> bool {
+        false
+    }
+    fn check_paste_confirmation(&self, _budget: Duration) -> Option<bool> {
+        None
+    }
     fn restore(&mut self) -> Result<(), InsertError>;
     fn restore_after_paste_failure(&mut self, primary: InsertError) -> InsertError;
 }
@@ -471,6 +480,18 @@ trait PasteInsertion {
 impl PasteInsertion for PendingTextInsertion {
     fn paste(&mut self) -> Result<(), InsertError> {
         PendingTextInsertion::paste(self)
+    }
+
+    fn can_confirm_paste(&self) -> bool {
+        PendingTextInsertion::can_confirm_paste(self)
+    }
+
+    fn check_paste_confirmation(&self, budget: Duration) -> Option<bool> {
+        // Do not overlap the AX worker's preparation or block for its lease.
+        let Some(_lease) = crate::accessibility_preparation::try_acquire_insertion_probe() else {
+            return Some(false);
+        };
+        PendingTextInsertion::check_paste_confirmation(self, budget)
     }
 
     fn restore(&mut self) -> Result<(), InsertError> {
@@ -483,7 +504,8 @@ impl PasteInsertion for PendingTextInsertion {
 }
 
 // The lease covers both fresh AX security probes. Clipboard restoration does
-// not use AX, so the lease is released as soon as paste has returned.
+// not use AX, so the initial lease ends after paste. Confirmation takes a
+// fresh nonblocking lease for each short optional read.
 struct ProbeLeasedInsertion<I, G> {
     insertion: I,
     lease: Option<G>,
@@ -508,6 +530,14 @@ impl<I: PasteInsertion, G> PasteInsertion for ProbeLeasedInsertion<I, G> {
         let result = self.insertion.paste();
         self.lease.take();
         result
+    }
+
+    fn can_confirm_paste(&self) -> bool {
+        self.insertion.can_confirm_paste()
+    }
+
+    fn check_paste_confirmation(&self, budget: Duration) -> Option<bool> {
+        self.insertion.check_paste_confirmation(budget)
     }
 
     fn restore(&mut self) -> Result<(), InsertError> {
@@ -537,8 +567,14 @@ fn remember_preparation_deadline(current: &mut Option<Instant>, started: Option<
     }
 }
 
+const PASTE_CONFIRM_POLL_MS: u64 = 30;
+
 trait PasteFlowBoundary {
     fn schedule(&mut self, kind: TimerKind, delay_ms: u64);
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -579,10 +615,17 @@ struct PasteFlow<I> {
     insertion: I,
     generation: u64,
     state: PasteFlowState,
+    restore_delay: ClipboardRestoreDelay,
+    restore_deadline: Option<Instant>,
 }
 
 impl<I: PasteInsertion> PasteFlow<I> {
-    fn begin(generation: u64, insertion: I, boundary: &mut impl PasteFlowBoundary) -> Self {
+    fn begin(
+        generation: u64,
+        insertion: I,
+        restore_delay: ClipboardRestoreDelay,
+        boundary: &mut impl PasteFlowBoundary,
+    ) -> Self {
         boundary.schedule(
             TimerKind::PasteCommand(generation),
             PASTEBOARD_SETTLE_DELAY_MS,
@@ -591,13 +634,15 @@ impl<I: PasteInsertion> PasteFlow<I> {
             insertion,
             generation,
             state: PasteFlowState::AwaitingPaste,
+            restore_delay,
+            restore_deadline: None,
         }
     }
 
     fn expects_timer(&self, kind: TimerKind) -> bool {
         matches!((self.state, kind),
             (PasteFlowState::AwaitingPaste, TimerKind::PasteCommand(generation))
-            | (PasteFlowState::AwaitingRestore, TimerKind::RestorePasteboard(generation))
+            | (PasteFlowState::AwaitingRestore, TimerKind::ConfirmPaste(generation) | TimerKind::RestorePasteboard(generation))
             if generation == self.generation)
     }
 
@@ -613,10 +658,17 @@ impl<I: PasteInsertion> PasteFlow<I> {
             PasteFlowState::AwaitingPaste => match self.insertion.paste() {
                 Ok(()) => {
                     self.state = PasteFlowState::AwaitingRestore;
-                    boundary.schedule(
-                        TimerKind::RestorePasteboard(self.generation),
-                        PASTEBOARD_RESTORE_DELAY_MS,
-                    );
+                    let now = boundary.now();
+                    let delay_ms = self.restore_delay.millis();
+                    self.restore_deadline = Some(now + Duration::from_millis(delay_ms));
+                    if self.insertion.can_confirm_paste() {
+                        boundary.schedule(
+                            TimerKind::ConfirmPaste(self.generation),
+                            PASTE_CONFIRM_POLL_MS,
+                        );
+                    } else {
+                        boundary.schedule(TimerKind::RestorePasteboard(self.generation), delay_ms);
+                    }
                     Some(PasteOutcome::Delivered)
                 }
                 Err(primary) => {
@@ -626,12 +678,47 @@ impl<I: PasteInsertion> PasteFlow<I> {
                 }
             },
             PasteFlowState::AwaitingRestore => {
-                let result = self.insertion.restore();
-                self.state = PasteFlowState::Finished;
-                Some(PasteOutcome::Restored(result))
+                if matches!(kind, TimerKind::ConfirmPaste(_)) {
+                    return self.poll_confirmation(boundary);
+                }
+                Some(self.finish_restore())
             }
             PasteFlowState::Finished => None,
         }
+    }
+
+    fn poll_confirmation(&mut self, boundary: &mut impl PasteFlowBoundary) -> Option<PasteOutcome> {
+        let deadline = self
+            .restore_deadline
+            .expect("paste sets the restore deadline");
+        let remaining = deadline.saturating_duration_since(boundary.now());
+        if remaining.is_zero() {
+            return Some(self.finish_restore());
+        }
+        let confirmed = self.insertion.check_paste_confirmation(remaining);
+        if confirmed == Some(true) {
+            return Some(self.finish_restore());
+        }
+        let remaining = deadline.saturating_duration_since(boundary.now());
+        if remaining.is_zero() {
+            return Some(self.finish_restore());
+        }
+        if confirmed == Some(false) && remaining > Duration::from_millis(PASTE_CONFIRM_POLL_MS) {
+            boundary.schedule(
+                TimerKind::ConfirmPaste(self.generation),
+                PASTE_CONFIRM_POLL_MS,
+            );
+        } else {
+            let delay_ms = remaining.as_nanos().div_ceil(1_000_000) as u64;
+            boundary.schedule(TimerKind::RestorePasteboard(self.generation), delay_ms);
+        }
+        None
+    }
+
+    fn finish_restore(&mut self) -> PasteOutcome {
+        let result = self.insertion.restore();
+        self.state = PasteFlowState::Finished;
+        PasteOutcome::Restored(result)
     }
 
     fn is_finished(&self) -> bool {
@@ -1196,6 +1283,9 @@ impl Runtime {
         runtime_ref
             .menu
             .render_asr_profile(runtime_ref.asr_preferences.snapshot());
+        runtime_ref
+            .menu
+            .render_clipboard_restore_delay(runtime_ref.output_preferences.current().restore_delay);
         runtime_ref.initialize_updater();
         tracing::info!(
             lifecycle = "started",
@@ -1241,7 +1331,9 @@ impl Runtime {
                 self.dispatch(AppEvent::CaptureLimitReached);
             }
             TimerKind::RetryInsertion => self.drain_insertion_queue(),
-            TimerKind::PasteCommand(_) | TimerKind::RestorePasteboard(_) => {
+            TimerKind::PasteCommand(_)
+            | TimerKind::ConfirmPaste(_)
+            | TimerKind::RestorePasteboard(_) => {
                 self.advance_pending_paste(kind);
             }
             TimerKind::ResetError => self.dispatch(AppEvent::ErrorTimerFired),
@@ -1890,17 +1982,17 @@ impl Runtime {
             return;
         }
 
-        if let MenuCommand::SetAppendSpace(value) = command {
-            if apply_output_menu_command(
-                MenuCommand::SetAppendSpace(value),
-                &mut self.output_preferences,
-            )
-            .is_err()
-            {
+        if matches!(
+            command,
+            MenuCommand::SetAppendSpace(_) | MenuCommand::SetClipboardRestoreDelay(_)
+        ) {
+            if apply_output_menu_command(command, &mut self.output_preferences).is_err() {
                 tracing::warn!(error_category = "output_preference_persistence");
             }
             self.menu
                 .render_append_space(self.output_preferences.current().append_space);
+            self.menu
+                .render_clipboard_restore_delay(self.output_preferences.current().restore_delay);
             return;
         }
 
@@ -2312,7 +2404,12 @@ impl Runtime {
         match insertion {
             Ok(insertion) => {
                 let insertion = ProbeLeasedInsertion::new(insertion, probe_lease);
-                let flow = PasteFlow::begin(queued.generation, insertion, self);
+                let flow = PasteFlow::begin(
+                    queued.generation,
+                    insertion,
+                    self.output_preferences.current().restore_delay,
+                    self,
+                );
                 self.pending_insertion = Some(flow);
                 self.render_updater_menu();
             }
@@ -2634,6 +2731,7 @@ fn wait_for_smoke_child(child: &mut Child, timeout: Duration) -> i32 {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::collections::VecDeque;
     use std::fs;
     use std::rc::Rc;
     use std::thread;
@@ -2654,8 +2752,8 @@ mod tests {
     use crate::menu::MenuCommand;
     use crate::model_store::{verify_model_directory, ModelManifest, ModelStoreError, MODEL_ID};
     use crate::output_preferences::{
-        OutputPreferenceController, OutputPreferenceError, OutputPreferenceRepository,
-        RawOutputPreferenceStore,
+        ClipboardRestoreDelay, OutputPreferenceController, OutputPreferenceError,
+        OutputPreferenceRepository, RawOutputPreferenceStore,
     };
     use crate::permission_migration::{
         PermissionMigrationError, PermissionMigrationRunError, PermissionMigrationSuccess,
@@ -3050,10 +3148,23 @@ mod tests {
     #[derive(Default)]
     struct MemoryOutputStore {
         value: Option<bool>,
+        delay: Option<isize>,
         fail_writes: bool,
     }
 
     impl RawOutputPreferenceStore for MemoryOutputStore {
+        fn restore_delay_ms(&self) -> Option<isize> {
+            self.delay
+        }
+
+        fn set_restore_delay_ms(&mut self, value: isize) -> Result<(), OutputPreferenceError> {
+            if self.fail_writes {
+                return Err(OutputPreferenceError::WriteFailed);
+            }
+            self.delay = Some(value);
+            Ok(())
+        }
+
         fn append_space(&self) -> Option<bool> {
             self.value
         }
@@ -3088,6 +3199,7 @@ mod tests {
             OutputPreferenceController::load(OutputPreferenceRepository::new(MemoryOutputStore {
                 value: Some(false),
                 fail_writes: true,
+                ..MemoryOutputStore::default()
             }));
 
         assert_eq!(
@@ -3350,15 +3462,29 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
     struct TestPasteTimers {
+        start: std::time::Instant,
         now_ms: u64,
         scheduled: Vec<(u64, TimerKind)>,
+    }
+
+    impl Default for TestPasteTimers {
+        fn default() -> Self {
+            Self {
+                start: std::time::Instant::now(),
+                now_ms: 0,
+                scheduled: Vec::new(),
+            }
+        }
     }
 
     impl PasteFlowBoundary for TestPasteTimers {
         fn schedule(&mut self, kind: TimerKind, delay_ms: u64) {
             self.scheduled.push((self.now_ms + delay_ms, kind));
+        }
+
+        fn now(&self) -> std::time::Instant {
+            self.start + std::time::Duration::from_millis(self.now_ms)
         }
     }
 
@@ -3368,6 +3494,145 @@ mod tests {
             paste_error: None,
             restore_error: None,
         }
+    }
+
+    struct ConfirmingInsertion {
+        inner: TestPasteInsertion,
+        checks: RefCell<VecDeque<Option<bool>>>,
+    }
+
+    impl PasteInsertion for ConfirmingInsertion {
+        fn paste(&mut self) -> Result<(), InsertError> {
+            self.inner.paste()
+        }
+        fn can_confirm_paste(&self) -> bool {
+            true
+        }
+        fn check_paste_confirmation(&self, budget: std::time::Duration) -> Option<bool> {
+            assert!(!budget.is_zero());
+            self.inner.events.borrow_mut().push("check");
+            self.checks.borrow_mut().pop_front().unwrap_or(Some(false))
+        }
+        fn restore(&mut self) -> Result<(), InsertError> {
+            self.inner.restore()
+        }
+        fn restore_after_paste_failure(&mut self, primary: InsertError) -> InsertError {
+            self.inner.restore_after_paste_failure(primary)
+        }
+    }
+
+    #[test]
+    fn matching_insertion_restores_once_as_soon_as_confirmed() {
+        let inner = synthetic_insertion();
+        let events = Rc::clone(&inner.events);
+        let insertion = ConfirmingInsertion {
+            inner,
+            checks: RefCell::new(VecDeque::from([Some(false), Some(true)])),
+        };
+        let mut timers = TestPasteTimers::default();
+        let mut flow = PasteFlow::begin(3, insertion, ClipboardRestoreDelay::Ms750, &mut timers);
+        timers.now_ms = 30;
+        assert_eq!(
+            flow.handle_timer(TimerKind::PasteCommand(3), &mut timers),
+            Some(super::PasteOutcome::Delivered)
+        );
+        assert_eq!(
+            timers.scheduled.last(),
+            Some(&(60, TimerKind::ConfirmPaste(3)))
+        );
+        timers.now_ms = 60;
+        assert_eq!(
+            flow.handle_timer(TimerKind::ConfirmPaste(2), &mut timers),
+            None
+        );
+        assert_eq!(
+            flow.handle_timer(TimerKind::ConfirmPaste(3), &mut timers),
+            None
+        );
+        assert_eq!(
+            timers.scheduled.last(),
+            Some(&(90, TimerKind::ConfirmPaste(3)))
+        );
+        timers.now_ms = 90;
+        assert_eq!(
+            flow.handle_timer(TimerKind::ConfirmPaste(3), &mut timers),
+            Some(super::PasteOutcome::Restored(Ok(())))
+        );
+        assert_eq!(
+            flow.handle_timer(TimerKind::RestorePasteboard(3), &mut timers),
+            None
+        );
+        assert!(flow.is_finished());
+        assert_eq!(*events.borrow(), ["paste", "check", "check", "restore"]);
+    }
+
+    #[test]
+    fn unavailable_confirmation_reuses_original_deadline_at_each_menu_setting() {
+        for delay in ClipboardRestoreDelay::OPTIONS {
+            let inner = synthetic_insertion();
+            let events = Rc::clone(&inner.events);
+            let insertion = ConfirmingInsertion {
+                inner,
+                checks: RefCell::new(VecDeque::from([None])),
+            };
+            let mut timers = TestPasteTimers::default();
+            let mut flow = PasteFlow::begin(4, insertion, delay, &mut timers);
+            timers.now_ms = 30;
+            flow.handle_timer(TimerKind::PasteCommand(4), &mut timers);
+            timers.now_ms = 60;
+            assert_eq!(
+                flow.handle_timer(TimerKind::ConfirmPaste(4), &mut timers),
+                None
+            );
+            let deadline = 30 + delay.millis();
+            assert_eq!(
+                timers.scheduled.last(),
+                Some(&(deadline, TimerKind::RestorePasteboard(4)))
+            );
+            timers.now_ms = deadline;
+            flow.handle_timer(TimerKind::RestorePasteboard(4), &mut timers);
+            assert_eq!(*events.borrow(), ["paste", "check", "restore"]);
+        }
+    }
+
+    #[test]
+    fn continuous_mismatch_cannot_extend_the_fallback_deadline() {
+        let inner = synthetic_insertion();
+        let insertion = ConfirmingInsertion {
+            inner,
+            checks: RefCell::new(VecDeque::new()),
+        };
+        let mut timers = TestPasteTimers::default();
+        let mut flow = PasteFlow::begin(5, insertion, ClipboardRestoreDelay::Ms250, &mut timers);
+        timers.now_ms = 30;
+        flow.handle_timer(TimerKind::PasteCommand(5), &mut timers);
+        while !flow.is_finished() {
+            let (due, kind) = *timers.scheduled.last().unwrap();
+            assert!(due > timers.now_ms && due <= 280);
+            timers.now_ms = due;
+            flow.handle_timer(kind, &mut timers);
+        }
+        assert_eq!(timers.now_ms, 280);
+    }
+
+    #[test]
+    fn confirmation_timer_arriving_after_deadline_restores_without_ax_read() {
+        let inner = synthetic_insertion();
+        let events = Rc::clone(&inner.events);
+        let insertion = ConfirmingInsertion {
+            inner,
+            checks: RefCell::new(VecDeque::new()),
+        };
+        let mut timers = TestPasteTimers::default();
+        let mut flow = PasteFlow::begin(6, insertion, ClipboardRestoreDelay::Ms250, &mut timers);
+        timers.now_ms = 30;
+        flow.handle_timer(TimerKind::PasteCommand(6), &mut timers);
+        timers.now_ms = 300;
+        assert_eq!(
+            flow.handle_timer(TimerKind::ConfirmPaste(6), &mut timers),
+            Some(super::PasteOutcome::Restored(Ok(())))
+        );
+        assert_eq!(*events.borrow(), ["paste", "restore"]);
     }
 
     fn apply_paste_outcome(
@@ -3397,7 +3662,12 @@ mod tests {
         let mut capture = inserting_capture();
         let generation = capture.generation;
         let mut timers = TestPasteTimers::default();
-        let mut flow = PasteFlow::begin(generation, synthetic_insertion(), &mut timers);
+        let mut flow = PasteFlow::begin(
+            generation,
+            synthetic_insertion(),
+            ClipboardRestoreDelay::default(),
+            &mut timers,
+        );
         assert!(!super::capture_start_allowed(
             controller.status(),
             Some(flow.state),
@@ -3422,7 +3692,7 @@ mod tests {
             timers.scheduled,
             vec![
                 (30, TimerKind::PasteCommand(1)),
-                (1030, TimerKind::RestorePasteboard(1))
+                (780, TimerKind::RestorePasteboard(1))
             ]
         );
     }
@@ -3432,7 +3702,8 @@ mod tests {
         let insertion = synthetic_insertion();
         let events = Rc::clone(&insertion.events);
         let mut timers = TestPasteTimers::default();
-        let mut flow = PasteFlow::begin(7, insertion, &mut timers);
+        let mut flow =
+            PasteFlow::begin(7, insertion, ClipboardRestoreDelay::default(), &mut timers);
         assert_eq!(
             flow.handle_timer(TimerKind::RestorePasteboard(7), &mut timers),
             None
@@ -3471,7 +3742,8 @@ mod tests {
         insertion.paste_error = Some(InsertError::KeyboardEvent);
         let events = Rc::clone(&insertion.events);
         let mut timers = TestPasteTimers::default();
-        let mut flow = PasteFlow::begin(1, insertion, &mut timers);
+        let mut flow =
+            PasteFlow::begin(1, insertion, ClipboardRestoreDelay::default(), &mut timers);
         let outcome = flow
             .handle_timer(TimerKind::PasteCommand(1), &mut timers)
             .unwrap();
@@ -3505,7 +3777,12 @@ mod tests {
             let mut capture = inserting_capture();
             let first = capture.generation;
             let mut timers = TestPasteTimers::default();
-            let mut flow = PasteFlow::begin(first, synthetic_insertion(), &mut timers);
+            let mut flow = PasteFlow::begin(
+                first,
+                synthetic_insertion(),
+                ClipboardRestoreDelay::default(),
+                &mut timers,
+            );
             timers.now_ms = 30;
             let delivered = flow
                 .handle_timer(TimerKind::PasteCommand(first), &mut timers)
@@ -3588,7 +3865,12 @@ mod tests {
             assert_eq!(waiting.generation, second);
             assert!(waiting.append_space);
             assert!(queue.take_if_unblocked(false).is_none());
-            let mut next = PasteFlow::begin(waiting.generation, synthetic_insertion(), &mut timers);
+            let mut next = PasteFlow::begin(
+                waiting.generation,
+                synthetic_insertion(),
+                ClipboardRestoreDelay::default(),
+                &mut timers,
+            );
             assert_eq!(
                 next.handle_timer(TimerKind::RestorePasteboard(first), &mut timers),
                 None
@@ -3815,7 +4097,8 @@ mod tests {
             let insertion = synthetic_insertion();
             let events = Rc::clone(&insertion.events);
             let mut timers = TestPasteTimers::default();
-            let mut flow = PasteFlow::begin(1, insertion, &mut timers);
+            let mut flow =
+                PasteFlow::begin(1, insertion, ClipboardRestoreDelay::default(), &mut timers);
             if delivered {
                 flow.handle_timer(TimerKind::PasteCommand(1), &mut timers);
             }
@@ -3914,7 +4197,12 @@ mod tests {
                 let mut boundary = PanickingBoundary {
                     events: Rc::clone(&events),
                 };
-                let mut flow = PasteFlow::begin(1, insertion, &mut boundary);
+                let mut flow = PasteFlow::begin(
+                    1,
+                    insertion,
+                    ClipboardRestoreDelay::default(),
+                    &mut boundary,
+                );
                 flow.handle_timer(TimerKind::PasteCommand(1), &mut boundary);
             }
         }));
@@ -4120,6 +4408,7 @@ mod tests {
         let mut flow = PasteFlow::begin(
             queued.generation,
             super::ProbeLeasedInsertion::new(synthetic_insertion(), lease),
+            ClipboardRestoreDelay::default(),
             &mut timers,
         );
         assert!(
@@ -4247,6 +4536,7 @@ mod tests {
             let mut flow = PasteFlow::begin(
                 1,
                 super::ProbeLeasedInsertion::new(insertion, lease),
+                ClipboardRestoreDelay::default(),
                 &mut timers,
             );
             assert!(AxProbeLease::acquire(&busy).is_none());

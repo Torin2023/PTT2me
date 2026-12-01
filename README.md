@@ -89,7 +89,10 @@ testing is not a release requirement.
 Insertion uses Accessibility to inspect the focused field and rejects secure
 text fields. For ordinary text, PTT2me temporarily uses the full macOS
 pasteboard and Command-V so browser and web-based editors receive a normal
-paste event, then performs a guarded restore after one second. A newer
+paste event. PTT2me can restore the previous clipboard early if it can
+verify the exact text change in the same focused field. If verification is
+unavailable, the **Восстановление буфера** menu sets the fallback delay after
+Command-V: 250, 500, 750 (default), or 1000 ms. The choice is saved. A newer
 pasteboard change is never overwritten.
 
 Immediately before Command-V, PTT2me also checks that the temporary pasteboard
@@ -118,6 +121,8 @@ PTT2me 2.0.0
   500 мс
   750 мс
 Пробел в конце
+Восстановление буфера
+  250 / 500 / 750 / 1000 мс
 Распознавание
   <active profile>
   Сбалансированный
@@ -127,8 +132,7 @@ PTT2me 2.0.0
 Выйти
 ```
 
-This menu snapshot describes Preview 2.0.0. The
-updater action changes when a signed release is available or downloaded.
+The updater action changes when a signed release is available or downloaded.
 
 The status and version rows are informational. While a permission is missing,
 `Открыть настройки…` opens its exact Privacy & Security pane and can be used

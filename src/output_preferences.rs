@@ -2,10 +2,36 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSString, NSUserDefaults};
 
 const APPEND_SPACE_KEY: &str = "ptt2me.output.append-space";
+const RESTORE_DELAY_KEY: &str = "ptt2me.output.restore-delay-ms";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u16)]
+pub enum ClipboardRestoreDelay {
+    Ms250 = 250,
+    Ms500 = 500,
+    #[default]
+    Ms750 = 750,
+    Ms1000 = 1000,
+}
+
+impl ClipboardRestoreDelay {
+    pub const OPTIONS: [Self; 4] = [Self::Ms250, Self::Ms500, Self::Ms750, Self::Ms1000];
+
+    pub const fn millis(self) -> u64 {
+        self as u64
+    }
+
+    pub fn from_millis(value: isize) -> Option<Self> {
+        Self::OPTIONS
+            .into_iter()
+            .find(|delay| delay.millis() as isize == value)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct OutputPreferences {
     pub append_space: bool,
+    pub restore_delay: ClipboardRestoreDelay,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +41,8 @@ pub enum OutputPreferenceError {
 
 pub trait RawOutputPreferenceStore {
     fn append_space(&self) -> Option<bool>;
+    fn restore_delay_ms(&self) -> Option<isize>;
+    fn set_restore_delay_ms(&mut self, value: isize) -> Result<(), OutputPreferenceError>;
     fn set_append_space(&mut self, value: bool) -> Result<(), OutputPreferenceError>;
 }
 
@@ -30,11 +58,16 @@ impl<R: RawOutputPreferenceStore> OutputPreferenceRepository<R> {
     pub fn load(&self) -> OutputPreferences {
         OutputPreferences {
             append_space: self.raw.append_space().unwrap_or(false),
+            restore_delay: self
+                .raw
+                .restore_delay_ms()
+                .and_then(ClipboardRestoreDelay::from_millis)
+                .unwrap_or_default(),
         }
     }
 
-    pub fn save(&mut self, value: OutputPreferences) -> Result<(), OutputPreferenceError> {
-        self.raw.set_append_space(value.append_space)
+    pub fn save_append_space(&mut self, value: bool) -> Result<(), OutputPreferenceError> {
+        self.raw.set_append_space(value)
     }
 }
 
@@ -58,7 +91,17 @@ impl<R: RawOutputPreferenceStore> OutputPreferenceController<R> {
 
     pub fn set_append_space(&mut self, value: bool) -> Result<(), OutputPreferenceError> {
         self.current.append_space = value;
-        self.repository.save(self.current)
+        self.repository.save_append_space(value)
+    }
+
+    pub fn set_restore_delay(
+        &mut self,
+        value: ClipboardRestoreDelay,
+    ) -> Result<(), OutputPreferenceError> {
+        self.current.restore_delay = value;
+        self.repository
+            .raw
+            .set_restore_delay_ms(value.millis() as isize)
     }
 }
 
@@ -75,6 +118,25 @@ impl SystemOutputPreferenceStore {
 }
 
 impl RawOutputPreferenceStore for SystemOutputPreferenceStore {
+    fn restore_delay_ms(&self) -> Option<isize> {
+        let key = NSString::from_str(RESTORE_DELAY_KEY);
+        unsafe {
+            self.defaults.objectForKey(&key)?;
+            Some(self.defaults.integerForKey(&key))
+        }
+    }
+
+    fn set_restore_delay_ms(&mut self, value: isize) -> Result<(), OutputPreferenceError> {
+        let key = NSString::from_str(RESTORE_DELAY_KEY);
+        unsafe {
+            self.defaults.setInteger_forKey(value, &key);
+            self.defaults
+                .synchronize()
+                .then_some(())
+                .ok_or(OutputPreferenceError::WriteFailed)
+        }
+    }
+
     fn append_space(&self) -> Option<bool> {
         let key = NSString::from_str(APPEND_SPACE_KEY);
         unsafe {
@@ -102,10 +164,23 @@ mod tests {
     #[derive(Default)]
     struct MemoryRawStore {
         value: Option<bool>,
+        delay: Option<isize>,
         fail_writes: bool,
     }
 
     impl RawOutputPreferenceStore for MemoryRawStore {
+        fn restore_delay_ms(&self) -> Option<isize> {
+            self.delay
+        }
+
+        fn set_restore_delay_ms(&mut self, value: isize) -> Result<(), OutputPreferenceError> {
+            if self.fail_writes {
+                return Err(OutputPreferenceError::WriteFailed);
+            }
+            self.delay = Some(value);
+            Ok(())
+        }
+
         fn append_space(&self) -> Option<bool> {
             self.value
         }
@@ -126,6 +201,7 @@ mod tests {
             OutputPreferences::default(),
             OutputPreferences {
                 append_space: false,
+                restore_delay: ClipboardRestoreDelay::Ms750,
             }
         );
     }
@@ -141,6 +217,7 @@ mod tests {
         let raw = MemoryRawStore {
             value: Some(false),
             fail_writes: true,
+            ..MemoryRawStore::default()
         };
         let mut controller = OutputPreferenceController::load(OutputPreferenceRepository::new(raw));
 
@@ -154,18 +231,10 @@ mod tests {
     #[test]
     fn enabled_value_round_trips_through_repository() {
         let mut repository = OutputPreferenceRepository::new(MemoryRawStore::default());
-        assert_eq!(
-            repository.save(OutputPreferences { append_space: true }),
-            Ok(())
-        );
+        assert_eq!(repository.save_append_space(true), Ok(()));
         assert!(repository.load().append_space);
 
-        assert_eq!(
-            repository.save(OutputPreferences {
-                append_space: false,
-            }),
-            Ok(())
-        );
+        assert_eq!(repository.save_append_space(false), Ok(()));
         assert!(!repository.load().append_space);
     }
 
@@ -178,5 +247,41 @@ mod tests {
         assert_eq!(controller.set_append_space(true), Ok(()));
         assert!(controller.current().append_space);
         assert!(controller.repository.load().append_space);
+    }
+    #[test]
+    fn restore_delay_round_trips_all_menu_values_without_changing_other_preference() {
+        let raw = MemoryRawStore {
+            value: Some(true),
+            ..MemoryRawStore::default()
+        };
+        let mut controller = OutputPreferenceController::load(OutputPreferenceRepository::new(raw));
+        for delay in ClipboardRestoreDelay::OPTIONS {
+            assert_eq!(controller.set_restore_delay(delay), Ok(()));
+            assert_eq!(controller.current().restore_delay, delay);
+            assert_eq!(controller.repository.load().restore_delay, delay);
+            assert!(controller.repository.load().append_space);
+        }
+        controller.set_append_space(false).unwrap();
+        assert_eq!(
+            controller.repository.load().restore_delay,
+            ClipboardRestoreDelay::Ms1000
+        );
+    }
+
+    #[test]
+    fn stored_delay_outside_supported_values_uses_750_ms() {
+        for delay in [-1, 0, 249, 375, 1001] {
+            let raw = MemoryRawStore {
+                delay: Some(delay),
+                ..MemoryRawStore::default()
+            };
+            assert_eq!(
+                OutputPreferenceRepository::new(raw)
+                    .load()
+                    .restore_delay
+                    .millis(),
+                750
+            );
+        }
     }
 }
