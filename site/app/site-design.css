@@ -27,21 +27,23 @@
 .design-option[aria-current="page"] { color: var(--ink); background: var(--accent-soft); }
 
 html:has(.light-site), body:has(> .light-site) {
-  background: #fcf8f0;
+  background: #fff7fd;
   color-scheme: light;
 }
 
 .light-site {
-  --paper: #fcf8f0;
-  --paper-raised: #fffcf7;
-  --paper-soft: #f0e9fa;
-  --ink: #261e39;
-  --muted: #554964;
-  --dim: #675a75;
-  --line: #e7dfd3;
-  --line-strong: #d4c7dd;
-  --accent: #583bc5;
-  --accent-soft: #ebe3fc;
+  --paper: #fff7fd;
+  --rose: #ff83b5;
+  --apricot: #ffc46b;
+  --paper-raised: #fffafe;
+  --paper-soft: #f7e9f8;
+  --ink: #2d2042;
+  --muted: #5b4567;
+  --dim: #725579;
+  --line: #ecdaed;
+  --line-strong: #dec4e5;
+  --accent: #6a35be;
+  --accent-soft: #f2e3fb;
   --gutter: max(28px, calc((100% - 1216px) / 2));
   color: var(--ink);
 }
@@ -67,10 +69,10 @@ html:has(.light-site), body:has(> .light-site) {
 .light-site .button {
   color: white;
   border-radius: 13px;
-  box-shadow: 0 4px 0 #38258e;
+  box-shadow: 0 4px 0 #4a238b;
 }
 
-.light-site .button:hover { background: #4930b0; }
+.light-site .button:hover { background: #5829a6; }
 .light-site .button-small { box-shadow: none; }
 .light-site .hero {
   min-height: 560px;
@@ -87,7 +89,7 @@ html:has(.light-site), body:has(> .light-site) {
 }
 
 .light-site .eyebrow-line { width: 8px; height: 8px; border-radius: 50%; }
-.light-site .preview-badge { border-color: #cdb9f3; background: var(--accent-soft); }
+.light-site .preview-badge { border-color: #e4c5f0; background: var(--accent-soft); }
 .light-site .lede { color: var(--muted); max-width: 32rem; }
 .light-site .compatibility { color: var(--muted); }
 
@@ -96,10 +98,10 @@ html:has(.light-site), body:has(> .light-site) {
   isolation: isolate;
   min-height: 376px;
   padding: 24px 28px;
-  border: 1px solid #ded2ff;
+  border: 1px solid #f1b8d3;
   border-radius: 35px;
   overflow: hidden;
-  background: radial-gradient(ellipse at 27% 5%, #f5efff 0, transparent 51%), linear-gradient(149deg, #e8dfff, #eee1f8 71%, #f9dfd8);
+  background: radial-gradient(ellipse at 27% 5%, #fff1fa 0, transparent 51%), linear-gradient(145deg, #ffe0ed, color-mix(in srgb, var(--rose) 58%, #fff7fd) 62%, var(--apricot));
 }
 
 .light-demo::before {
@@ -119,46 +121,46 @@ html:has(.light-site), body:has(> .light-site) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: #554775;
+  color: #623969;
   font-size: 12px;
 }
 
 .light-demo-heading { font-weight: 760; text-transform: uppercase; letter-spacing: 0.1em; }
 .light-demo-heading span:last-child { color: var(--accent); font-size: 24px; }
 .light-demo-stage { display: flex; align-items: center; justify-content: center; gap: 24px; margin: 32px 0; }
-.light-demo-stage svg { width: min(45%, 176px); color: #7853dc; }
+.light-demo-stage svg { width: min(45%, 176px); color: #6a35be; }
 .light-demo-key {
   min-width: 85px;
   padding: 9px 6px;
   border-radius: 17px;
-  background: #fff9ee;
-  box-shadow: 0 6px 0 #c8b5ed, 0 12px 20px #6343af30;
+  background: #fff8ef;
+  box-shadow: 0 6px 0 #eaaec3, 0 12px 20px #943e7430;
   font-size: 30px;
   font-weight: 850;
   text-align: center;
   transform: rotate(-8deg);
 }
-.light-demo-key small { display: block; color: #62547c; font-size: 10px; }
+.light-demo-key small { display: block; color: #6f4d69; font-size: 10px; }
 
 .light-demo-bubble {
   margin-bottom: 14px;
   padding: 14px 18px;
-  border: 1px solid #ede5fb;
+  border: 1px solid #f3d8e8;
   border-radius: 18px;
   background: #fffefa;
-  box-shadow: 0 9px 25px #5e479317;
+  box-shadow: 0 9px 25px #8b3d6517;
 }
-.light-demo-bubble > span { font-size: 10px; color: #5e5071; font-weight: 760; letter-spacing: 0.1em; text-transform: uppercase; }
+.light-demo-bubble > span { font-size: 10px; color: #694762; font-weight: 760; letter-spacing: 0.1em; text-transform: uppercase; }
 .light-demo-bubble p { margin: 5px 0 0; font-size: clamp(18px, 1.8vw, 25px); font-weight: 750; letter-spacing: -0.022em; }
 .light-demo-bubble i { display: inline-block; width: 2px; height: 0.95em; margin-left: 5px; background: var(--accent); vertical-align: -0.09em; }
 .light-demo-footer { align-items: start; }
 .light-demo-footer summary {
   min-height: 34px;
   padding: 7px 10px;
-  border: 1px solid #d2c3f6;
+  border: 1px solid #ebbedb;
   border-radius: 10px;
-  background: #fcf9ff;
-  color: #4e32b7;
+  background: #fff6fc;
+  color: #6a35be;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
@@ -168,9 +170,9 @@ html:has(.light-site), body:has(> .light-site) {
 
 .light-site .highlights, .light-site .section, .light-site footer { margin-inline: var(--gutter); }
 .light-site .highlights {
-  border: 1px solid #e5d7f1;
+  border: 1px solid #ecd5e9;
   border-radius: 19px;
-  background: #f3edf9;
+  background: #f8eaf5;
 }
 .light-site .highlights article { min-height: 0; padding: 22px 26px; }
 .light-site .highlights h2 { margin-top: 9px; }
@@ -191,15 +193,15 @@ html:has(.light-site), body:has(> .light-site) {
   margin: 9px 0 13px;
   border: 0;
   border-radius: 10px;
-  background: #eae2ff;
+  background: #ecdfff;
   color: var(--ink);
 }
-.light-site .steps article:nth-child(2) .step-icon { background: #fce2d5; }
-.light-site .steps article:nth-child(3) .step-icon { background: #e7edcf; }
-.light-site .privacy, .light-site .install { min-height: 0; border-radius: 22px; background: #f3edf9; }
+.light-site .steps article:nth-child(2) .step-icon { background: #ffcee2; }
+.light-site .steps article:nth-child(3) .step-icon { background: #ffe3b9; }
+.light-site .privacy, .light-site .install { min-height: 0; border-radius: 22px; background: #f8eaf5; }
 .light-site .privacy-facts span, .light-site .install-copy > p:not(.eyebrow) { color: var(--muted); }
-.light-site .orbit-one, .light-site .orbit-two { border-color: #d5c0f1; }
-.light-site .privacy-core { box-shadow: 0 0 60px #e5d7f8; }
+.light-site .orbit-one, .light-site .orbit-two { border-color: #dfbae8; }
+.light-site .privacy-core { box-shadow: 0 0 60px #f0d4ec; }
 .light-site .install { color: var(--ink); }
 .light-site .install .eyebrow { color: var(--accent); }
 .light-site .install .button { background: var(--accent); border-color: var(--accent); color: white; }
@@ -210,7 +212,7 @@ html:has(.light-site), body:has(> .light-site) {
   .header-actions nav > a:not(.button) { display: none; }
 }
 @media (max-width: 900px) {
-  .light-site .highlights article { border-bottom: 1px solid #e5d7f1; }
+  .light-site .highlights article { border-bottom: 1px solid #ecd5e9; }
   .light-site .highlights article:last-child { border-bottom: 0; }
 }
 @media (max-width: 760px) {
