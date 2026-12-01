@@ -1,3 +1,5 @@
+import MenuGuide from "./menu-guide";
+
 const DOWNLOAD_URL =
   "https://github.com/Torin2023/PTT2me/releases/download/v2.0.0/PTT2me-2.0.0-full-macos-arm64.dmg";
 const REPOSITORY_URL = "https://github.com/Torin2023/PTT2me";
@@ -28,6 +30,7 @@ export default function Home() {
         </a>
         <nav aria-label="Разделы сайта">
           <a href="#how">Как работает</a>
+          <a href="#menu">Меню</a>
           <a href="#install">Установка</a>
           <a href="#updates">Обновление</a>
           <a className="button button-small" href={DOWNLOAD_URL}>
@@ -145,9 +148,12 @@ export default function Home() {
           ))}
         </div>
         <p className="fine-print">
-          Диктуйте короткими фразами: одна запись длится до 25 секунд.
+          Диктуйте короткими фразами: одна запись длится до 25 секунд.{" "}
+          <a href="#menu">Посмотреть настройки меню</a>.
         </p>
       </section>
+
+      <MenuGuide />
 
       <section className="section privacy" id="privacy">
         <div className="privacy-orbit" aria-hidden="true">
