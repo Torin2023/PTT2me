@@ -150,6 +150,31 @@ test("exports a deployable static site without the server bundle", async () => {
     assert.doesNotMatch(html, /\bid="B:\d+"/i);
     assert.doesNotMatch(html, /data-vinext-streamed-icon/i);
 
+    const light = await readFile(join(outputDirectory, "new", "index.html"), "utf8");
+    const toggle = (page) => page.match(/<div class="design-switch"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? "";
+    const darkToggle = toggle(html);
+    const lightToggle = toggle(light);
+    assert.match(darkToggle, /href="\.\/new\/" aria-label="Светлое оформление"/);
+    assert.match(darkToggle, /aria-label="Тёмное оформление"[^>]*aria-current="page"/);
+    assert.match(lightToggle, /href="\.\.\/" aria-label="Тёмное оформление"/);
+    assert.match(lightToggle, /aria-label="Светлое оформление"[^>]*aria-current="page"/);
+    for (const control of [darkToggle, lightToggle]) {
+      assert.equal((control.match(/<svg\b/g) ?? []).length, 2);
+      assert.doesNotMatch(control.replace(/<[^>]*>/g, ""), /\S/);
+    }
+    assert.doesNotMatch(html, /class="light-site"/);
+    assert.match(light, /class="light-site"/);
+    assert.match(light, /Говорите,<br\/?><span>а не печатайте\.<\/span>/);
+    assert.match(light, /<summary>Другой пример<\/summary>/);
+    assert.match(light, /GigaAM v4/);
+    assert.match(light, /\/PTT2me\/_next\/static\//);
+    assert.doesNotMatch(light, /<script\b|http:\/\/localhost/i);
+    for (const id of ["how", "new", "menu", "privacy", "install", "updates"]) {
+      assert.match(light, new RegExp(`id="${id}"`));
+    }
+    const download = /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/download\/[^"']+/g;
+    assert.deepEqual(light.match(download), html.match(download));
+
     await access(join(outputDirectory, ".nojekyll"));
     await assert.rejects(
       access(join(outputDirectory, "_next", "static", "chunks")),
