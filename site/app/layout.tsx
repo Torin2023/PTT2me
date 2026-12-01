@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import "./globals.css";
 import "./site-design.css";
+import "./blueberry-theme.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
