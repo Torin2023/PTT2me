@@ -90,7 +90,7 @@ main {
 
 .site-header nav {
   display: flex;
-  gap: 34px;
+  gap: clamp(12px, 2.5vw, 34px);
   align-items: center;
 }
 
@@ -1023,4 +1023,71 @@ footer > div a:hover {
   .dictation-demo {
     transform: none;
   }
+}
+
+.fine-print a {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.menu-guide-intro,
+.menu-guide-body {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.menu-guide-intro {
+  margin: 18px 0 0;
+}
+
+.menu-guide-list {
+  margin-top: 32px;
+  border-top: 1px solid var(--line);
+}
+
+.menu-guide-list details {
+  border-bottom: 1px solid var(--line);
+}
+
+.menu-guide-list summary {
+  min-height: 52px;
+  padding: 15px 4px;
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 620;
+}
+
+.menu-guide-list summary::marker {
+  color: var(--accent);
+}
+
+.menu-guide-list summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.menu-guide-body {
+  max-width: 76ch;
+  padding: 0 4px 20px 22px;
+}
+
+.menu-guide-body p,
+.menu-guide-body dl {
+  margin: 0;
+}
+
+.menu-guide-body p + p,
+.menu-guide-body dl,
+.menu-guide-body dl > div + div {
+  margin-top: 12px;
+}
+
+.menu-guide-body dt {
+  color: var(--ink);
+  font-weight: 620;
+}
+
+.menu-guide-body dd {
+  margin: 0;
 }
