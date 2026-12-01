@@ -109,7 +109,7 @@ The menu contains the trigger controls:
 
 ```text
 <status>
-PTT2me 2.0.0
+PTT2me 2.0.1
 Проверить обновления…
 Открыть настройки…   (only while a required permission is missing)
 Клавиша активации
