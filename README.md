@@ -14,7 +14,7 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 - Apple Silicon (`arm64`) Mac
 - macOS 13 Ventura or newer
 
-The current published version is Preview 2.0.0 with GigaAM v4. The signed
+The current published version is Preview 2.0.1 with GigaAM v4. The signed
 update channel offers the Full package when your current installation has
 only the v3 model.
 
@@ -162,23 +162,24 @@ CPU use for lower measured recognizer latency on the tested Mac; see
 
 ## Published release
 
-The current public download is the Preview 2.0.0 Full DMG:
-[PTT2me-2.0.0-full-macos-arm64.dmg](https://github.com/Torin2023/PTT2me/releases/download/v2.0.0/PTT2me-2.0.0-full-macos-arm64.dmg)
-(184,239,577 bytes, SHA-256
-`40fc6545a0ba9185387772926d3e6cb5f831417e2c67d482e67d61891630c8dc`).
-See the [v2.0.0 release page](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.0)
-for the model-free Update DMG (11,371,733 bytes), signed manifest
+The current public download is the Preview 2.0.1 Full DMG:
+[PTT2me-2.0.1-full-macos-arm64.dmg](https://github.com/Torin2023/PTT2me/releases/download/v2.0.1/PTT2me-2.0.1-full-macos-arm64.dmg)
+(184,203,531 bytes, SHA-256 `2cddc9d86eb041c023342dc706831d9edf498eeac63e87732b84c4445d314311`).
+See the [v2.0.1 release page](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.1)
+for the model-free Update DMG (11,383,384 bytes), signed manifest
 and checksum files.
 
-PTT2me 2.0.0 uses the offline Russian–English GigaAM v4 RNN-T model.
-The first transition from v3 uses Full. The [local comparison](docs/release/GIGAAM_V4.md)
-reports lower recognition time and unchanged word-error rate on the same
-16 Russian clips; it does not establish improved accuracy or insertion latency.
+PTT2me 2.0.1 keeps the offline Russian–English GigaAM v4 RNN-T model and
+restores the clipboard early after confirming an exact paste. The fallback
+delay is configurable in the menu and defaults to 750 ms. A newer copy is
+never overwritten. The first transition from v3 still uses Full.
+The [local comparison from 2.0.0](docs/release/GIGAAM_V4.md) covers recognition
+time on 16 Russian clips, not paste latency.
 
-Source `2c20f3144451d8cfbb09b8263da2e79c306d4dfc` (build `202611301820`) passed the automated release process,
-including model smoke and independent verification of the signed release
-record and both DMGs. The app is ad-hoc signed, without Developer ID
-or notarization.
+Source `221cf5a95a3f84f7a69f4dd7f5dd9450d3245740` (build `202612010719`) passed the automated release
+process, including model smoke and independent verification of the signed
+record and both DMGs. The app is ad-hoc signed, without Developer ID or
+notarization.
 
 Manual testing is not a release or publication requirement. Finder
 replacement, physical Fn/Globe, permission migration, live microphone
@@ -266,7 +267,7 @@ use Full only. Update is selected only inside an already installed PTT2me.
 The release coordinator requires an explicit stable version, 12-digit UTC
 build, exact clean `HEAD`, model source, committed model manifest, publication
 timestamp, and matching key pair. The private signing key must remain outside
-Git. The currently published package version is 2.0.0.
+Git. The currently published package version is 2.0.1.
 
 ### Reproducible release gates
 
@@ -334,11 +335,11 @@ execution requires a macOS GUI session with Accessibility and event-posting
 access. Executing it is an optional, separately scoped diagnostic, not a release
 gate. Build-only does not prove successful insertion into real applications.
 
-## Updating (PTT2me 2.0.0)
+## Updating (PTT2me 2.0.1)
 
 Preview 1.0.5 cannot discover this release. Versions 1.1.0 and 1.1.1 can check
 the signed stable channel, but their updater cannot download the build that
-contains its fix. Replace any of these versions once with the published 2.0.0
+contains its fix. Replace any of these versions once with the published 2.0.1
 Full DMG. Starting with 1.1.2, PTT2me can download subsequent signed updates
 through the flow described below.
 

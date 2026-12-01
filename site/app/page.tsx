@@ -1,9 +1,9 @@
 import MenuGuide from "./menu-guide";
 
 const DOWNLOAD_URL =
-  "https://github.com/Torin2023/PTT2me/releases/download/v2.0.0/PTT2me-2.0.0-full-macos-arm64.dmg";
+  "https://github.com/Torin2023/PTT2me/releases/download/v2.0.1/PTT2me-2.0.1-full-macos-arm64.dmg";
 const REPOSITORY_URL = "https://github.com/Torin2023/PTT2me";
-const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v2.0.0`;
+const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v2.0.1`;
 const GUIDE_URL = `${REPOSITORY_URL}/blob/main/README.md`;
 
 const steps = [
@@ -31,6 +31,7 @@ export default function Home() {
         <nav aria-label="Разделы сайта">
           <a href="#how">Как работает</a>
           <a href="#menu">Меню</a>
+          <a href="#new">Что нового</a>
           <a href="#install">Установка</a>
           <a href="#updates">Обновление</a>
           <a className="button button-small" href={DOWNLOAD_URL}>
@@ -45,7 +46,7 @@ export default function Home() {
           <p className="eyebrow">
             <span className="eyebrow-line" aria-hidden="true" />
             Локальная диктовка для macOS
-            <span className="preview-badge">Preview 2.0.0</span>
+            <span className="preview-badge">Preview 2.0.1</span>
           </p>
           <h1>
             Диктуйте вместо набора<span>.</span>
@@ -57,7 +58,7 @@ export default function Home() {
           </p>
           <div className="hero-actions">
             <a className="button" href={DOWNLOAD_URL}>
-              Скачать PTT2me 2.0.0
+              Скачать PTT2me 2.0.1
               <span aria-hidden="true">↘</span>
             </a>
             <a className="text-link" href="#install">
@@ -153,6 +154,34 @@ export default function Home() {
         </p>
       </section>
 
+      <section className="section updates-section" id="new" aria-labelledby="new-title">
+        <div className="section-heading">
+          <p className="eyebrow">Версия 2.0.1</p>
+          <h2 id="new-title">Что нового</h2>
+        </div>
+        <div className="update-cards">
+          <article>
+            <h3>Буфер быстрее возвращается к прежнему содержимому</h3>
+            <p>
+              Как только PTT2me подтверждает, что текст вставлен в то же поле,
+              приложение возвращает содержимое буфера обмена. Если вы уже
+              скопировали что-то новое, оно останется в буфере.
+            </p>
+          </article>
+          <article>
+            <h3>Пауза, если вставку не удалось подтвердить</h3>
+            <p>
+              Если подтвердить вставку не удалось, PTT2me ждёт 750 мс по умолчанию.
+              Можно выбрать 250, 500, 750 или 1000 мс.
+              Выбор сохраняется после перезапуска.
+            </p>
+          </article>
+        </div>
+        <p className="fine-print">
+          <a href="#menu">Как настроить восстановление буфера</a>
+        </p>
+      </section>
+
       <MenuGuide />
 
       <section className="section privacy" id="privacy">
@@ -182,7 +211,7 @@ export default function Home() {
           <h2>Установите PTT2me</h2>
           <p>Для Mac с чипом Apple (M1 и новее) и macOS 13 Ventura или новее.</p>
           <a className="button" href={DOWNLOAD_URL}>
-            Скачать PTT2me 2.0.0
+            Скачать PTT2me 2.0.1
             <span aria-hidden="true">↘</span>
           </a>
         </div>
@@ -239,7 +268,7 @@ export default function Home() {
           <h2>Обновите приложение</h2>
         </div>
         <div className="update-flow">
-          <p>При переходе на 2.0.0 из старой версии выберите полную сборку: в ней уже есть всё для диктовки.</p>
+          <p>Если переходите с версии 1.x, выберите полную сборку: в ней уже есть всё для диктовки.</p>
           <ol>
             <li>В меню PTT2me выберите «Проверить обновления…».</li>
             <li>Если доступна новая версия, выберите «Скачать обновление…».</li>
@@ -250,7 +279,7 @@ export default function Home() {
           </ol>
           <p className="update-legacy">
             Если у вас версия 1.0.5, 1.1.0 или 1.1.1,{" "}
-            <a href={DOWNLOAD_URL}>скачайте 2.0.0 по прямой ссылке</a> и замените приложение
+            <a href={DOWNLOAD_URL}>скачайте 2.0.1 по прямой ссылке</a> и замените приложение
             в «Программах». Встроенное обновление в этих версиях не сработает.
           </p>
         </div>
@@ -262,7 +291,7 @@ export default function Home() {
           PTT2me
         </a>
         <div>
-          <a href={RELEASE_URL}>О версии 2.0.0</a>
+          <a href={RELEASE_URL}>О версии 2.0.1</a>
           <a href={GUIDE_URL}>Документация</a>
           <a href={REPOSITORY_URL}>Исходный код</a>
         </div>
