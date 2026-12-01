@@ -13,6 +13,9 @@ const geistMono = Geist_Mono({
   subsets: ["latin", "cyrillic"],
 });
 
+const description =
+  "Диктуйте сообщения и заметки по-русски или по-английски. PTT2me распознаёт речь на вашем Mac с помощью GigaAM v4, без интернета и аккаунта.";
+
 export async function generateMetadata(): Promise<Metadata> {
   const requestHeaders = await headers();
   const host = requestHeaders.get("host") ?? "localhost";
@@ -22,14 +25,12 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(origin),
     title: "PTT2me — локальная диктовка для macOS",
-    description:
-      "Диктуйте сообщения и заметки по-русски или по-английски. PTT2me превращает речь в текст прямо на вашем Mac, без интернета и аккаунта.",
+    description,
     openGraph: {
       type: "website",
       locale: "ru_RU",
       title: "PTT2me — локальная диктовка для macOS",
-      description:
-        "Диктуйте сообщения и заметки по-русски или по-английски. PTT2me превращает речь в текст прямо на вашем Mac, без интернета и аккаунта.",
+      description,
       images: [
         {
           url: "/og.png",
@@ -42,8 +43,7 @@ export async function generateMetadata(): Promise<Metadata> {
     twitter: {
       card: "summary_large_image",
       title: "PTT2me — локальная диктовка для macOS",
-      description:
-        "Диктуйте сообщения и заметки по-русски или по-английски. PTT2me превращает речь в текст прямо на вашем Mac, без интернета и аккаунта.",
+      description,
       images: ["/og.png"],
     },
     icons: {
