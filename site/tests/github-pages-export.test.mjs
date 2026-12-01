@@ -151,6 +151,13 @@ test("exports a deployable static site without the server bundle", async () => {
     assert.doesNotMatch(html, /data-vinext-streamed-icon/i);
 
     const light = await readFile(join(outputDirectory, "new", "index.html"), "utf8");
+    for (const page of [html, light]) {
+      const copy = page.match(/<div class="hero-copy">([\s\S]*?)<div class="hero-actions">/)?.[1] ?? "";
+      const privacy = copy.match(/<p class="hero-privacy">([\s\S]*?)<\/p>/)?.[1] ?? "";
+      assert.match(privacy, /<strong>Диктовка работает без интернета после установки\.<\/strong>/);
+      assert.match(privacy, /не отправляет аудио или распознанный текст в интернет/);
+      assert.match(privacy, /не хранит историю диктовок/);
+    }
     const toggle = (page) => page.match(/<div class="design-switch"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? "";
     const darkToggle = toggle(html);
     const lightToggle = toggle(light);

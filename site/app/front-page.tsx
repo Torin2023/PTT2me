@@ -72,6 +72,13 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
               Для сообщений, заметок и ответов, которые проще сказать, чем набрать.</>
             )}
           </p>
+          <p className="hero-privacy">
+            <strong>Диктовка работает без интернета после установки.</strong>
+            <span>
+              PTT2me не отправляет аудио или распознанный текст в интернет
+              и не хранит историю диктовок.
+            </span>
+          </p>
           <div className="hero-actions">
             <a className="button" href={DOWNLOAD_URL}>
               Скачать PTT2me 2.0.1
