@@ -69,3 +69,45 @@ test("keeps technical details off the product page and links to the published re
 test("removes the disposable starter preview", async () => {
   await assert.rejects(access(new URL("app/_sites-preview", root)));
 });
+
+test("describes only the published PTT2me menu", async () => {
+  const html = await renderHome();
+  assert.match(html, /href="#menu"/);
+  const guide = html.match(/<section[^>]*id="menu"[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.match(guide, /Как пользоваться меню/);
+  assert.match(guide, /пункты опубликованной версии 2\.0\.0/);
+  for (const label of [
+    "Статус и версия",
+    "Готово, Запись…, Распознавание…",
+    "PTT2me 2.0.0",
+    "Клавиша активации",
+    "Текущая: …",
+    "Назначить…",
+    "Сбросить на Fn / Globe",
+    "Порог удержания",
+    "250 мс",
+    "500 мс",
+    "750 мс",
+    "Пробел в конце",
+    "Распознавание",
+    "Сбалансированный",
+    "Быстрый (выше нагрузка)",
+    "Сейчас: …",
+    "После перезапуска PTT2me: …",
+    "Проверить обновления…",
+    "Проверить снова…",
+    "Скачать полную версию …",
+    "Открыть DMG и выйти…",
+    "Повторить открытие DMG и выйти…",
+    "Повторить проверку / Повторить загрузку / Повторить",
+    "Открыть настройки…",
+    "Повторить подготовку модели",
+    "Повторить запуск распознавания",
+    "Повторить сброс разрешений",
+    "Выйти",
+  ]) {
+    assert.ok(guide.includes(label), `menu guide is missing ${label}`);
+  }
+  assert.match(guide, /диктуете несколько предложений подряд.*добавит пробел/);
+  assert.doesNotMatch(html, /Восстановление буфера|Если вставку не удалось подтвердить|Готовится/i);
+});
