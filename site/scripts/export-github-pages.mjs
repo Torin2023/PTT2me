@@ -162,14 +162,16 @@ export async function exportGitHubPages({
   ]);
   await removeJavaScriptAssets(outputDirectory);
 
-  const response = await renderWorker(root);
-
-  if (!response.ok) {
-    throw new Error(`Site render failed with HTTP ${response.status}`);
+  for (const [route, subdirectory] of [["/", ""], ["/new", "new"]]) {
+    const response = await renderWorker(root, route);
+    if (!response.ok) {
+      throw new Error(`Site render for ${route} failed with HTTP ${response.status}`);
+    }
+    const pageDirectory = resolve(outputDirectory, subdirectory);
+    await mkdir(pageDirectory, { recursive: true });
+    const html = rewritePageHtml(await response.text(), { basePath, origin });
+    await writeFile(resolve(pageDirectory, "index.html"), html);
   }
-
-  const html = rewritePageHtml(await response.text(), { basePath, origin });
-  await writeFile(resolve(outputDirectory, "index.html"), html);
   await writeFile(resolve(outputDirectory, ".nojekyll"), "");
 
   return {

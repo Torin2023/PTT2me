@@ -17,7 +17,9 @@ npm run build
 
 ## Project Shape
 
-- edit site code under `app/`
+- `app/front-page.tsx` shares all product and release content between the two designs
+- `/` keeps the classic dark design; `/new/` is the alternative light design
+- the header switch links between the two static pages without JavaScript
 - `.openai/hosting.json` identifies the existing Sites project
 - `vite.config.ts` builds the Vinext and Cloudflare worker targets
 - `scripts/export-github-pages.mjs` produces the static Pages artifact
