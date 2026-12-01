@@ -169,8 +169,10 @@ test("exports a deployable static site without the server bundle", async () => {
       assert.equal((control.match(/<svg\b/g) ?? []).length, 2);
       assert.doesNotMatch(control.replace(/<[^>]*>/g, ""), /\S/);
     }
+    assert.match(html, /<main class="dark-site">/);
     assert.doesNotMatch(html, /class="light-site"/);
-    assert.match(light, /class="light-site"/);
+    assert.match(light, /<main class="light-site">/);
+    assert.doesNotMatch(light, /class="dark-site"/);
     assert.match(light, /Говорите,<br\/?><span>а не печатайте\.<\/span>/);
     assert.match(light, /<summary>Другой пример<\/summary>/);
     assert.match(light, /GigaAM v4/);

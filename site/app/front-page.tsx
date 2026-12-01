@@ -20,7 +20,7 @@ const waveform = [
 
 export default function FrontPage({ light = false }: { light?: boolean }) {
   return (
-    <main className={light ? "light-site" : undefined}>
+    <main className={light ? "light-site" : "dark-site"}>
       <header className="site-header" aria-label="Основная навигация">
         <a
           className="brand"
