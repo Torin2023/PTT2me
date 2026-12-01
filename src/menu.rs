@@ -1,4 +1,5 @@
 use crate::event_wake::EventNotifier;
+use crate::output_preferences::ClipboardRestoreDelay;
 use std::cell::Cell;
 use std::ptr::NonNull;
 use std::rc::Rc;
@@ -369,12 +370,13 @@ pub enum MenuEntry {
     Trigger,
     Threshold,
     TrailingSpace,
+    ClipboardRestoreDelay,
     AsrProfile,
     Separator,
     Quit,
 }
 
-pub const MENU_DESCRIPTOR: [MenuEntry; 11] = [
+pub const MENU_DESCRIPTOR: [MenuEntry; 12] = [
     MenuEntry::Status,
     MenuEntry::Version,
     MenuEntry::UpdaterInfo,
@@ -383,6 +385,7 @@ pub const MENU_DESCRIPTOR: [MenuEntry; 11] = [
     MenuEntry::Trigger,
     MenuEntry::Threshold,
     MenuEntry::TrailingSpace,
+    MenuEntry::ClipboardRestoreDelay,
     MenuEntry::AsrProfile,
     MenuEntry::Separator,
     MenuEntry::Quit,
@@ -399,6 +402,7 @@ pub enum MenuCommand {
     ResetTrigger,
     SetThreshold(HoldThreshold),
     SetAppendSpace(bool),
+    SetClipboardRestoreDelay(ClipboardRestoreDelay),
     SetAsrProfile(AsrProfile),
 }
 
@@ -526,9 +530,9 @@ impl MenuCommandPublisher {
                 self.hotkey.set_threshold(threshold);
                 self.notifier.send(&self.sender, command)
             }
-            MenuCommand::SetAppendSpace(_) | MenuCommand::SetAsrProfile(_) => {
-                self.notifier.send(&self.sender, command)
-            }
+            MenuCommand::SetAppendSpace(_)
+            | MenuCommand::SetClipboardRestoreDelay(_)
+            | MenuCommand::SetAsrProfile(_) => self.notifier.send(&self.sender, command),
         }
     }
 
@@ -642,6 +646,14 @@ declare_class!(
             self.ivars().publisher.send(command);
         }
 
+        #[method(selectClipboardRestoreDelay:)]
+        fn select_clipboard_restore_delay(&self, sender: &AnyObject) {
+            let tag: isize = unsafe { msg_send![sender, tag] };
+            if let Some(delay) = ClipboardRestoreDelay::from_millis(tag) {
+                self.ivars().publisher.send(MenuCommand::SetClipboardRestoreDelay(delay));
+            }
+        }
+
         #[method(selectAsrProfile:)]
         fn select_asr_profile(&self, sender: &AnyObject) {
             let tag: isize = unsafe { msg_send![sender, tag] };
@@ -685,6 +697,7 @@ pub struct MenuBar {
     current_trigger_row: Retained<NSMenuItem>,
     threshold_rows: [Retained<NSMenuItem>; 3],
     trailing_space_row: Retained<NSMenuItem>,
+    restore_delay_rows: [Retained<NSMenuItem>; ClipboardRestoreDelay::OPTIONS.len()],
     asr_profile_rows: [Retained<NSMenuItem>; 2],
     asr_profile_active_row: Retained<NSMenuItem>,
     asr_profile_notice_row: Retained<NSMenuItem>,
@@ -752,6 +765,7 @@ impl MenuBar {
         let mut current_trigger_row = None;
         let mut threshold_rows = Vec::with_capacity(HoldThreshold::OPTIONS.len());
         let mut trailing_space_row = None;
+        let mut restore_delay_rows = Vec::with_capacity(ClipboardRestoreDelay::OPTIONS.len());
         let mut asr_profile_rows = Vec::with_capacity(AsrProfile::OPTIONS.len());
         let mut asr_profile_active_row = None;
         let mut asr_profile_notice_row = None;
@@ -861,6 +875,32 @@ impl MenuBar {
                     menu.addItem(&item);
                     trailing_space_row = Some(item);
                 }
+                MenuEntry::ClipboardRestoreDelay => {
+                    let title = "Восстановление буфера";
+                    let parent = menu_item(mtm, title, None);
+                    let submenu =
+                        unsafe { NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title)) };
+                    unsafe { submenu.setAutoenablesItems(false) };
+                    let hint = menu_item(mtm, "Если вставку не удалось подтвердить", None);
+                    unsafe { hint.setEnabled(false) };
+                    submenu.addItem(&hint);
+                    for delay in ClipboardRestoreDelay::OPTIONS {
+                        let item = menu_item(
+                            mtm,
+                            &format!("{} мс", delay.millis()),
+                            Some(sel!(selectClipboardRestoreDelay:)),
+                        );
+                        unsafe {
+                            item.setTarget(Some(&target));
+                            item.setTag(delay.millis() as isize);
+                            item.setEnabled(true);
+                        }
+                        submenu.addItem(&item);
+                        restore_delay_rows.push(item);
+                    }
+                    parent.setSubmenu(Some(&submenu));
+                    menu.addItem(&parent);
+                }
                 MenuEntry::AsrProfile => {
                     let parent = menu_item(mtm, "Распознавание", None);
                     let submenu = unsafe {
@@ -934,6 +974,9 @@ impl MenuBar {
                 .unwrap_or_else(|_| panic!("menu descriptor must contain three threshold rows")),
             trailing_space_row: trailing_space_row
                 .expect("menu descriptor must contain the trailing-space row"),
+            restore_delay_rows: restore_delay_rows.try_into().unwrap_or_else(|_| {
+                panic!("menu descriptor must contain four clipboard delay rows")
+            }),
             asr_profile_rows: asr_profile_rows
                 .try_into()
                 .unwrap_or_else(|_| panic!("menu descriptor must contain two ASR profile rows")),
@@ -951,6 +994,7 @@ impl MenuBar {
         menu_bar.render_updater(None, false, None);
         menu_bar.render_preferences(preferences);
         menu_bar.render_append_space(append_space);
+        menu_bar.render_clipboard_restore_delay(ClipboardRestoreDelay::default());
         menu_bar.render_asr_profile(AsrPreferenceSnapshot::default());
         menu_bar
     }
@@ -1043,6 +1087,22 @@ impl MenuBar {
             } else {
                 NSControlStateValueOff
             });
+        }
+    }
+
+    pub(crate) fn render_clipboard_restore_delay(&self, delay: ClipboardRestoreDelay) {
+        for (row, option) in self
+            .restore_delay_rows
+            .iter()
+            .zip(ClipboardRestoreDelay::OPTIONS)
+        {
+            unsafe {
+                row.setState(if option == delay {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
+            }
         }
     }
 
@@ -1652,6 +1712,7 @@ mod tests {
                 MenuEntry::Trigger,
                 MenuEntry::Threshold,
                 MenuEntry::TrailingSpace,
+                MenuEntry::ClipboardRestoreDelay,
                 MenuEntry::AsrProfile,
                 MenuEntry::Separator,
                 MenuEntry::Quit,

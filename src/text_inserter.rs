@@ -2,7 +2,7 @@ use std::ffi::c_void;
 use std::ptr::null;
 use std::time::{Duration, Instant};
 
-use core_foundation::base::{CFType, CFTypeID, CFTypeRef, TCFType};
+use core_foundation::base::{Boolean, CFRange, CFType, CFTypeID, CFTypeRef, TCFType};
 use core_foundation::string::{CFString, CFStringRef};
 
 use crate::inserter::{normalize_text, InsertError, PendingInsertion};
@@ -19,6 +19,11 @@ const AX_FOCUSED_UI_ELEMENT_ATTRIBUTE: &str = "AXFocusedUIElement";
 const AX_ROLE_ATTRIBUTE: &str = "AXRole";
 const AX_SUBROLE_ATTRIBUTE: &str = "AXSubrole";
 const AX_SECURE_TEXT_FIELD_SUBROLE: &str = "AXSecureTextField";
+const AX_VALUE_ATTRIBUTE: &str = "AXValue";
+const AX_SELECTED_TEXT_RANGE_ATTRIBUTE: &str = "AXSelectedTextRange";
+const AX_VALUE_CF_RANGE: u32 = 4; // kAXValueTypeCFRange in the macOS SDK
+const CONFIRMATION_PROBE_TIMEOUT: Duration = Duration::from_millis(12);
+const MAX_CONFIRMATION_UTF16: isize = 16_384;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 enum AxAttributeRequirement {
@@ -55,12 +60,17 @@ where
     clipboard.begin_clipboard(&text)
 }
 
-struct SystemAccessibility;
+#[derive(Default)]
+struct SystemAccessibility {
+    target: Option<(CFType, String)>,
+}
 
 impl AccessibilityProbe for SystemAccessibility {
     fn ensure_not_secure(&mut self) -> Result<(), InsertError> {
         let clock = SystemProbeClock::new();
-        ensure_not_secure_with(&mut SystemAxAccess, &clock)
+        self.target = None;
+        self.target = Some(ensure_not_secure_with(&mut SystemAxAccess, &clock)?);
+        Ok(())
     }
 }
 
@@ -238,7 +248,7 @@ fn copy_bounded_ax_attribute<A: AxAccess, C: ProbeClock>(
 fn ensure_not_secure_with<A: AxAccess, C: ProbeClock>(
     access: &mut A,
     clock: &C,
-) -> Result<(), InsertError> {
+) -> Result<(A::Element, String), InsertError> {
     let budget = AxProbeBudget::new(clock);
     budget.check(clock, AX_FOCUSED_UI_ELEMENT_ATTRIBUTE)?;
     let system = access.create_system_wide()?;
@@ -290,7 +300,7 @@ fn ensure_not_secure_with<A: AxAccess, C: ProbeClock>(
     if is_secure_ax_field(&role, subrole.as_deref()) {
         return Err(InsertError::SecureField);
     }
-    Ok(())
+    Ok((focused, role))
 }
 
 fn is_secure_ax_field(role: &str, subrole: Option<&str>) -> bool {
@@ -345,10 +355,14 @@ fn classify_ax_attribute(
 struct SystemClipboard;
 
 impl ClipboardInsertion for SystemClipboard {
-    type Pending = PendingInsertion;
+    type Pending = PendingTextInsertion;
 
     fn begin_clipboard(&mut self, text: &str) -> Result<Self::Pending, InsertError> {
-        PendingInsertion::begin(text)
+        Ok(PendingTextInsertion {
+            inner: PendingInsertion::begin(text)?,
+            text: text.to_owned(),
+            confirmation: None,
+        })
     }
 }
 
@@ -358,7 +372,11 @@ impl ClipboardPaste for PendingInsertion {
     }
 }
 
-fn paste_with<A, P>(accessibility: &mut A, insertion: &mut P) -> Result<(), InsertError>
+fn paste_with<A, P>(
+    accessibility: &mut A,
+    insertion: &mut P,
+    before_paste: impl FnOnce(&mut A) -> Result<(), InsertError>,
+) -> Result<(), InsertError>
 where
     A: AccessibilityProbe,
     P: ClipboardPaste,
@@ -371,16 +389,46 @@ where
         if security.is_ok() { "ok" } else { "error" },
     );
     security?;
+    before_paste(accessibility)?;
     insertion.paste()
 }
 
 pub(crate) struct PendingTextInsertion {
     inner: PendingInsertion,
+    text: String,
+    confirmation: Option<PasteConfirmation>,
 }
 
 impl PendingTextInsertion {
     pub(crate) fn paste(&mut self) -> Result<(), InsertError> {
-        paste_with(&mut SystemAccessibility, &mut self.inner)
+        let mut confirmation = None;
+        paste_with(&mut SystemAccessibility::default(), &mut self.inner, |ax| {
+            if let Some((field, role)) = ax.target.take() {
+                if matches!(role.as_str(), "AXTextField" | "AXTextArea") {
+                    let mut probe = ConfirmationProbe::new(CONFIRMATION_PROBE_TIMEOUT);
+                    let snapshot = PasteConfirmation::capture(&mut probe, &field, &self.text);
+                    match probe.focused_field() {
+                        Some(focused) if focused == field => confirmation = snapshot,
+                        // We observed a target switch while reading the field. Recheck
+                        // the current target's security rather than sending to it blindly.
+                        Some(_) => ax.ensure_not_secure()?,
+                        None => {}
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        self.confirmation = confirmation;
+        Ok(())
+    }
+
+    pub(crate) fn can_confirm_paste(&self) -> bool {
+        self.confirmation.is_some()
+    }
+
+    /// None means no further polling; false means try again while time remains.
+    pub(crate) fn check_paste_confirmation(&self, budget: Duration) -> Option<bool> {
+        self.confirmation.as_ref()?.check(budget)
     }
 
     pub(crate) fn restore(&mut self) -> Result<(), InsertError> {
@@ -392,20 +440,161 @@ impl PendingTextInsertion {
     }
 }
 
+struct PasteConfirmation {
+    field: CFType,
+    before: String,
+    expected: String,
+}
+
+impl PasteConfirmation {
+    fn capture(probe: &mut ConfirmationProbe, field: &CFType, inserted: &str) -> Option<Self> {
+        let range = probe.read(field, AX_SELECTED_TEXT_RANGE_ATTRIBUTE)?;
+        let range = decode_selected_range(&range)?;
+        let before = probe.read_text(field)?;
+        let expected = expected_paste_value(&before, range, inserted)?;
+        Some(Self {
+            field: field.clone(),
+            before,
+            expected,
+        })
+    }
+
+    fn check(&self, budget: Duration) -> Option<bool> {
+        let mut probe = ConfirmationProbe::new(budget.min(CONFIRMATION_PROBE_TIMEOUT));
+        check_field_transition(
+            &self.field,
+            probe.focused_field().as_ref(),
+            &self.before,
+            &self.expected,
+            || probe.read_text(&self.field),
+        )
+    }
+}
+
+// A changed value that differs from the exact expected result may be
+// autocorrection or another edit. Do not treat a later match as confirmation.
+fn check_field_transition<T: PartialEq>(
+    field: &T,
+    focused: Option<&T>,
+    before: &str,
+    expected: &str,
+    read: impl FnOnce() -> Option<String>,
+) -> Option<bool> {
+    if focused != Some(field) {
+        return None;
+    }
+    let current = read()?;
+    if current == expected {
+        Some(true)
+    } else if current == before {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+// AX offsets are UTF-16 code units. Reject selections outside the string or
+// inside a surrogate pair rather than guessing which text would be replaced.
+fn utf16_boundary(text: &str, offset: usize) -> Option<usize> {
+    let mut units = 0;
+    for (index, ch) in text.char_indices() {
+        if units == offset {
+            return Some(index);
+        }
+        units += ch.len_utf16();
+        if units > offset {
+            return None;
+        }
+    }
+    (units == offset).then_some(text.len())
+}
+
+fn expected_paste_value(before: &str, range: CFRange, inserted: &str) -> Option<String> {
+    let start_units = usize::try_from(range.location).ok()?;
+    let end_units = start_units.checked_add(usize::try_from(range.length).ok()?)?;
+    let start = utf16_boundary(before, start_units)?;
+    let end = utf16_boundary(before, end_units)?;
+    if inserted.is_empty() || before.get(start..end)? == inserted {
+        return None;
+    }
+    let expected_units =
+        before.encode_utf16().count() - (end_units - start_units) + inserted.encode_utf16().count();
+    if expected_units > MAX_CONFIRMATION_UTF16 as usize {
+        return None;
+    }
+    Some(format!("{}{inserted}{}", &before[..start], &before[end..]))
+}
+
+fn decode_selected_range(value: &CFType) -> Option<CFRange> {
+    if value.type_of() != unsafe { AXValueGetTypeID() } {
+        return None;
+    }
+    let mut range = CFRange::init(0, 0);
+    let ok = unsafe {
+        AXValueGetValue(
+            value.as_CFTypeRef().cast(),
+            AX_VALUE_CF_RANGE,
+            (&mut range as *mut CFRange).cast(),
+        )
+    };
+    (ok != 0).then_some(range)
+}
+
+struct ConfirmationProbe {
+    clock: SystemProbeClock,
+    budget: AxProbeBudget,
+}
+
+impl ConfirmationProbe {
+    fn new(timeout: Duration) -> Self {
+        Self {
+            clock: SystemProbeClock::new(),
+            budget: AxProbeBudget { deadline: timeout },
+        }
+    }
+
+    fn read(&mut self, element: &CFType, attribute: &'static str) -> Option<CFType> {
+        copy_bounded_ax_attribute(
+            &mut SystemAxAccess,
+            &self.clock,
+            &self.budget,
+            element,
+            attribute,
+            AxAttributeRequirement::Optional,
+        )
+        .ok()
+        .flatten()
+    }
+
+    fn focused_field(&mut self) -> Option<CFType> {
+        let system = SystemAxAccess.create_system_wide().ok()?;
+        let value = self.read(&system, AX_FOCUSED_UI_ELEMENT_ATTRIBUTE)?;
+        SystemAxAccess.value_into_element(value).ok()
+    }
+
+    fn read_text(&mut self, field: &CFType) -> Option<String> {
+        let value = self
+            .read(field, AX_VALUE_ATTRIBUTE)?
+            .downcast_into::<CFString>()?;
+        (value.char_len() <= MAX_CONFIRMATION_UTF16).then(|| value.to_string())
+    }
+}
+
 pub(crate) fn begin(text: &str, append_space: bool) -> Result<PendingTextInsertion, InsertError> {
-    let inner = begin_with(
+    begin_with(
         text,
         append_space,
-        &mut SystemAccessibility,
+        &mut SystemAccessibility::default(),
         &mut SystemClipboard,
-    )?;
-    Ok(PendingTextInsertion { inner })
+    )
 }
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXUIElementCreateSystemWide() -> AXUIElementRef;
     fn AXUIElementGetTypeID() -> CFTypeID;
+    fn AXValueGetTypeID() -> CFTypeID;
+    fn AXValueGetValue(value: *const c_void, value_type: u32, output: *mut c_void) -> Boolean;
     fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, timeout_in_seconds: f32) -> AXError;
     fn AXUIElementCopyAttributeValue(
         element: AXUIElementRef,
@@ -546,7 +735,7 @@ mod tests {
             calls: Rc::clone(&calls),
         };
 
-        assert_eq!(paste_with(&mut ax, &mut pending), Ok(()));
+        assert_eq!(paste_with(&mut ax, &mut pending, |_| Ok(())), Ok(()));
         assert_eq!(calls.borrow().as_slice(), ["ax", "paste"]);
     }
 
@@ -562,7 +751,7 @@ mod tests {
         };
 
         assert_eq!(
-            paste_with(&mut ax, &mut pending),
+            paste_with(&mut ax, &mut pending, |_| Ok(())),
             Err(InsertError::SecureField)
         );
         assert_eq!(calls.borrow().as_slice(), ["ax"]);
@@ -805,7 +994,7 @@ mod tests {
             Duration::ZERO,
         ]);
 
-        assert_eq!(ensure_not_secure_with(&mut access, &clock), Ok(()));
+        assert!(ensure_not_secure_with(&mut access, &clock).is_ok());
 
         assert_eq!(
             access.calls,
@@ -908,5 +1097,96 @@ mod tests {
             ensure_not_secure_with(&mut access, &clock),
             Err(InsertError::SecureField)
         );
+    }
+    #[test]
+    fn expected_transition_inserts_at_caret_or_replaces_selection_using_utf16() {
+        use super::{expected_paste_value, CFRange};
+        assert_eq!(
+            expected_paste_value("🙂, !", CFRange::init(4, 0), "Андрей").as_deref(),
+            Some("🙂, Андрей!")
+        );
+        assert_eq!(
+            expected_paste_value("🙂 да!", CFRange::init(3, 2), "нет ").as_deref(),
+            Some("🙂 нет !")
+        );
+        assert_eq!(
+            expected_paste_value("", CFRange::init(0, 0), "Текст").as_deref(),
+            Some("Текст")
+        );
+    }
+
+    #[test]
+    fn expected_transition_rejects_no_op_invalid_ranges_and_oversized_contents() {
+        use super::{expected_paste_value, CFRange, MAX_CONFIRMATION_UTF16};
+        assert_eq!(
+            expected_paste_value("текст", CFRange::init(0, 5), "текст"),
+            None
+        );
+        for (start, length) in [(-1, 0), (0, -1), (1, 0), (2, 8), (7, 0)] {
+            assert_eq!(
+                expected_paste_value("🙂!", CFRange::init(start, length), "текст"),
+                None
+            );
+        }
+        let before = "x".repeat(MAX_CONFIRMATION_UTF16 as usize);
+        assert_eq!(
+            expected_paste_value(&before, CFRange::init(0, 0), "x"),
+            None
+        );
+    }
+    #[test]
+    fn confirmation_needs_the_same_focused_field_and_exact_change() {
+        use super::check_field_transition;
+        assert_eq!(
+            check_field_transition(&1, Some(&2), "AB", "AтекстB", || panic!(
+                "wrong field read"
+            )),
+            None
+        );
+        assert_eq!(
+            check_field_transition(&1, None, "AB", "AтекстB", || panic!(
+                "missing field read"
+            )),
+            None
+        );
+        assert_eq!(
+            check_field_transition(&1, Some(&1), "AB", "AтекстB", || None),
+            None
+        );
+        assert_eq!(
+            check_field_transition(&1, Some(&1), "AB", "AтекстB", || Some("AB".into())),
+            Some(false)
+        );
+        assert_eq!(
+            check_field_transition(&1, Some(&1), "AB", "AтекстB", || Some(
+                "Aтекст B".into()
+            )),
+            None
+        );
+        assert_eq!(
+            check_field_transition(&1, Some(&1), "AB", "AтекстB", || Some(
+                "AтекстB".into()
+            )),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn native_ax_selected_range_round_trips() {
+        use super::{
+            decode_selected_range, CFRange, CFString, CFType, CFTypeRef, TCFType, AX_VALUE_CF_RANGE,
+        };
+        use std::ffi::c_void;
+        #[link(name = "ApplicationServices", kind = "framework")]
+        unsafe extern "C" {
+            fn AXValueCreate(value_type: u32, value: *const c_void) -> CFTypeRef;
+        }
+        let range = CFRange::init(3, 2);
+        let value = unsafe { AXValueCreate(AX_VALUE_CF_RANGE, (&range as *const CFRange).cast()) };
+        assert!(!value.is_null());
+        let value = unsafe { CFType::wrap_under_create_rule(value) };
+        let decoded = decode_selected_range(&value).unwrap();
+        assert_eq!((decoded.location, decoded.length), (3, 2));
+        assert!(decode_selected_range(&CFString::new("not a range").as_CFType()).is_none());
     }
 }

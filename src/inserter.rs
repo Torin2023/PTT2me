@@ -11,7 +11,6 @@ use objc2_foundation::{NSArray, NSData, NSString};
 
 const PASTE_KEYCODE: u16 = 9;
 pub(crate) const PASTEBOARD_SETTLE_DELAY_MS: u64 = 30;
-pub(crate) const PASTEBOARD_RESTORE_DELAY_MS: u64 = 1_000;
 
 #[derive(Debug, Clone, Copy)]
 struct SnapshotLimits {

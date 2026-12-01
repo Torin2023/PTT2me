@@ -4,6 +4,8 @@
 
 #[path = "../../src/inserter.rs"]
 mod inserter;
+#[path = "../../src/output_preferences.rs"]
+mod output_preferences;
 #[path = "../../src/performance_diagnostics.rs"]
 mod performance_diagnostics;
 #[path = "../../src/text_inserter.rs"]
@@ -68,5 +70,5 @@ pub extern "C" fn ptt_test_settle_ms() -> u64 {
 
 #[no_mangle]
 pub extern "C" fn ptt_test_restore_ms() -> u64 {
-    inserter::PASTEBOARD_RESTORE_DELAY_MS
+    output_preferences::ClipboardRestoreDelay::default().millis()
 }
