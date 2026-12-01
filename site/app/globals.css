@@ -229,6 +229,28 @@ main {
   line-height: 1.55;
 }
 
+.hero-privacy {
+  display: grid;
+  gap: 4px;
+  max-width: 610px;
+  margin: 20px 0 0;
+  padding: 12px 16px;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.hero-privacy strong {
+  font-weight: 720;
+}
+
+.hero-privacy + .hero-actions {
+  margin-top: 24px;
+}
+
 .hero-actions {
   display: flex;
   gap: 25px;
