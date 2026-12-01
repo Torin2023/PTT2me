@@ -21,7 +21,8 @@ objc2-app-kit = { version = "0.2", features = [
   "NSApplication", "NSStatusBar", "NSStatusItem", "NSStatusBarButton",
   "NSMenu", "NSMenuItem", "NSPasteboard", "NSPasteboardItem", "NSWorkspace", "NSImage",
   "NSButton", "NSButtonCell", "NSControl", "NSResponder", "NSView", "NSCell",
-  "NSColor", "NSRunningApplication",
+  "NSColor", "NSRunningApplication", "NSWindow", "NSGraphics", "NSFont",
+  "NSScrollView", "NSText", "NSTextView", "NSTextContainer",
 ] }
 rtrb = "0.3.5"
 semver = "1"
@@ -43,6 +44,12 @@ test-support = []
 [[test]]
 name = "pasteboard_main"
 path = "tests/pasteboard_main.rs"
+harness = false
+required-features = ["test-support"]
+
+[[test]]
+name = "about_menu_main"
+path = "tests/about_menu_main.rs"
 harness = false
 required-features = ["test-support"]
 
