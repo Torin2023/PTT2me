@@ -1,6 +1,8 @@
+mod about;
+
 use crate::event_wake::EventNotifier;
 use crate::output_preferences::ClipboardRestoreDelay;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -494,6 +496,7 @@ fn symbol_style(projection: &MenuProjection) -> SymbolStyle {
 
 struct MenuTargetIvars {
     publisher: MenuCommandPublisher,
+    help_window: RefCell<Option<Retained<objc2_app_kit::NSWindow>>>,
     action_sender: Sender<MenuAction>,
     updater_action_sender: Sender<UpdaterMenuAction>,
     status_action: Cell<Option<StatusActionKind>>,
@@ -583,6 +586,21 @@ declare_class!(
     // SAFETY: `quit:` has the Cocoa action signature `(id) -> void` and is
     // invoked by AppKit on the main thread.
     unsafe impl MenuTarget {
+        #[method(openProjectRepository:)]
+        fn open_project_repository(&self, _sender: &AnyObject) {
+            about::open_link(about::REPOSITORY_URL);
+        }
+
+        #[method(openProjectWebsite:)]
+        fn open_project_website(&self, _sender: &AnyObject) {
+            about::open_link(about::WEBSITE_URL);
+        }
+
+        #[method(showProjectHelp:)]
+        fn show_project_help(&self, _sender: &AnyObject) {
+            about::show_help(main_thread_marker(), &self.ivars().help_window);
+        }
+
         #[method(quit:)]
         fn quit(&self, _sender: &AnyObject) {
             self.ivars().publisher.notifier.send(&self.ivars().action_sender, MenuAction::Quit);
@@ -674,6 +692,7 @@ impl MenuTarget {
     ) -> Retained<Self> {
         let this = mtm.alloc().set_ivars(MenuTargetIvars {
             publisher,
+            help_window: RefCell::new(None),
             action_sender,
             updater_action_sender,
             status_action: Cell::new(None),
@@ -778,9 +797,7 @@ impl MenuBar {
                     status_row = Some(item);
                 }
                 MenuEntry::Version => {
-                    let item = menu_item(mtm, concat!("PTT2me ", env!("CARGO_PKG_VERSION")), None);
-                    unsafe { item.setEnabled(false) };
-                    menu.addItem(&item);
+                    menu.addItem(&about::version_item(mtm, &target));
                 }
                 MenuEntry::UpdaterInfo => {
                     let item = menu_item(mtm, "", None);
@@ -1131,6 +1148,50 @@ impl MenuBar {
 
     pub(crate) fn take_updater_action(&self) -> Option<UpdaterMenuAction> {
         self.updater_action_receiver.try_recv().ok()
+    }
+}
+
+/// Checks the live AppKit submenu without opening windows or external links.
+#[cfg(feature = "test-support")]
+pub fn check_about_submenu_on_main_thread() {
+    let mtm = main_thread_marker();
+    let (command_tx, _commands) = mpsc::channel();
+    let (action_tx, _actions) = mpsc::channel();
+    let (updater_tx, _updater) = mpsc::channel();
+    let target = MenuTarget::new(
+        mtm,
+        MenuCommandPublisher::new(
+            command_tx,
+            HotkeyControl::new(Preferences::default()),
+            MenuReadiness::new(false),
+        ),
+        action_tx,
+        updater_tx,
+        false,
+    );
+    let version = about::version_item(mtm, &target);
+    unsafe {
+        assert_eq!(
+            version.title().to_string(),
+            concat!("PTT2me ", env!("CARGO_PKG_VERSION"))
+        );
+        assert!(version.isEnabled());
+        let submenu = version.submenu().expect("version must open a submenu");
+        assert_eq!(submenu.numberOfItems(), 3);
+        for (index, (title, action)) in [
+            ("Репозиторий на GitHub", sel!(openProjectRepository:)),
+            ("Сайт PTT2me", sel!(openProjectWebsite:)),
+            ("Справка…", sel!(showProjectHelp:)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let item = submenu.itemAtIndex(index as isize).unwrap();
+            assert_eq!(item.title().to_string(), title);
+            assert_eq!(item.action(), Some(action));
+            assert!(item.isEnabled());
+            assert!(item.target().is_some());
+        }
     }
 }
 
