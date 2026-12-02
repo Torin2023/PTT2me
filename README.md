@@ -14,7 +14,7 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 - Apple Silicon (`arm64`) Mac
 - macOS 13 Ventura or newer
 
-The current published version is Preview 2.0.1 with GigaAM v4. The signed
+The current published version is Preview 2.0.2 with GigaAM v4. The signed
 update channel offers the Full package when your current installation has
 only the v3 model.
 
@@ -109,7 +109,10 @@ The menu contains the trigger controls:
 
 ```text
 <status>
-PTT2me 2.0.1
+PTT2me 2.0.2
+  Репозиторий на GitHub
+  Сайт PTT2me
+  Справка…
 Проверить обновления…
 Открыть настройки…   (only while a required permission is missing)
 Клавиша активации
@@ -134,7 +137,8 @@ PTT2me 2.0.1
 
 The updater action changes when a signed release is available or downloaded.
 
-The status and version rows are informational. While a permission is missing,
+The first row shows dictation status. The version row opens project links
+and a built-in Russian help window that works offline. While a permission is missing,
 `Открыть настройки…` opens its exact Privacy & Security pane and can be used
 repeatedly.
 
@@ -162,21 +166,19 @@ CPU use for lower measured recognizer latency on the tested Mac; see
 
 ## Published release
 
-The current public download is the Preview 2.0.1 Full DMG:
-[PTT2me-2.0.1-full-macos-arm64.dmg](https://github.com/Torin2023/PTT2me/releases/download/v2.0.1/PTT2me-2.0.1-full-macos-arm64.dmg)
-(184,203,531 bytes, SHA-256 `2cddc9d86eb041c023342dc706831d9edf498eeac63e87732b84c4445d314311`).
-See the [v2.0.1 release page](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.1)
-for the model-free Update DMG (11,383,384 bytes), signed manifest
+The current public download is the Preview 2.0.2 Full DMG:
+[PTT2me-2.0.2-full-macos-arm64.dmg](https://github.com/Torin2023/PTT2me/releases/download/v2.0.2/PTT2me-2.0.2-full-macos-arm64.dmg)
+(184,286,983 bytes, SHA-256 `ba97d702027fb115ca5a18d9318302c5305cd55e7b4875439c54e49c393c304f`).
+See the [v2.0.2 release page](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.2)
+for the model-free Update DMG (11,380,907 bytes), signed manifest
 and checksum files.
 
-PTT2me 2.0.1 keeps the offline Russian–English GigaAM v4 RNN-T model and
-restores the clipboard early after confirming an exact paste. The fallback
-delay is configurable in the menu and defaults to 750 ms. A newer copy is
-never overwritten. The first transition from v3 still uses Full.
-The [local comparison from 2.0.0](docs/release/GIGAAM_V4.md) covers recognition
-time on 16 Russian clips, not paste latency.
+PTT2me 2.0.2 adds links to the project and an offline help window to the
+version submenu. It keeps the same offline Russian–English GigaAM v4 RNN-T
+model and clipboard restoration settings. The first transition from v3
+still uses Full.
 
-Source `221cf5a95a3f84f7a69f4dd7f5dd9450d3245740` (build `202612010719`) passed the automated release
+Source `38e79b792098b54624c873140d6f2cf51774619b` (build `202612020812`) passed the automated release
 process, including model smoke and independent verification of the signed
 record and both DMGs. The app is ad-hoc signed, without Developer ID or
 notarization.
@@ -267,7 +269,7 @@ use Full only. Update is selected only inside an already installed PTT2me.
 The release coordinator requires an explicit stable version, 12-digit UTC
 build, exact clean `HEAD`, model source, committed model manifest, publication
 timestamp, and matching key pair. The private signing key must remain outside
-Git. The currently published package version is 2.0.1.
+Git. The currently published package version is 2.0.2.
 
 ### Reproducible release gates
 
@@ -335,11 +337,11 @@ execution requires a macOS GUI session with Accessibility and event-posting
 access. Executing it is an optional, separately scoped diagnostic, not a release
 gate. Build-only does not prove successful insertion into real applications.
 
-## Updating (PTT2me 2.0.1)
+## Updating (PTT2me 2.0.2)
 
 Preview 1.0.5 cannot discover this release. Versions 1.1.0 and 1.1.1 can check
 the signed stable channel, but their updater cannot download the build that
-contains its fix. Replace any of these versions once with the published 2.0.1
+contains its fix. Replace any of these versions once with the published 2.0.2
 Full DMG. Starting with 1.1.2, PTT2me can download subsequent signed updates
 through the flow described below.
 
