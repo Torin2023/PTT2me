@@ -4,7 +4,7 @@ import { access } from "node:fs/promises";
 import test from "node:test";
 
 const root = new URL("../", import.meta.url);
-const download = /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/download\/v2\.0\.1\/PTT2me-2\.0\.1-full-macos-arm64\.dmg/;
+const download = /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/download\/v2\.0\.2\/PTT2me-2\.0\.2-full-macos-arm64\.dmg/;
 
 async function renderHome() {
   const response = await renderWorker(root, "/");
@@ -32,9 +32,9 @@ test("introduces Russian and English dictation, links to the current download an
   assert.match(html, /не хранит историю диктовок/);
   assert.match(html, /М1 и новее|M1 и новее/);
   assert.match(html, /macOS 13/);
-  assert.match(html, /class="preview-badge">Preview 2\.0\.1<\/span>/);
+  assert.match(html, /class="preview-badge">Preview 2\.0\.2<\/span>/);
   assert.match(html, download);
-  assert.match(html, /Скачать PTT2me 2\.0\.1/);
+  assert.match(html, /Скачать PTT2me 2\.0\.2/);
   assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/v(?:1\.0\.[234]|1\.4\.0)\b/);
   for (const target of ["how", "new", "install", "updates"]) {
     assert.match(html, new RegExp(`href="#${target}"`));
@@ -55,19 +55,19 @@ test("explains installation, macOS permission prompts and the old-version update
   assert.match(html, /«Открыть DMG и выйти…»/);
   assert.match(html, /После запуска выдайте разрешения заново/);
   assert.match(html, /Если у вас версия 1\.0\.5, 1\.1\.0 или 1\.1\.1/);
-  assert.match(html, /скачайте 2\.0\.1 по прямой ссылке/);
+  assert.match(html, /скачайте 2\.0\.2 по прямой ссылке/);
   assert.match(html, /Встроенное обновление в этих версиях не сработает/);
 });
 
 test("keeps technical details off the product page and links to the published reference", async () => {
   const html = await renderHome();
-  assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/tag\/v2\.0\.1/);
+  assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/tag\/v2\.0\.2/);
   assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/blob\/main\/README\.md/);
   assert.doesNotMatch(
     html,
     /SHA-256|RNN-T|contenteditable|Command-V|Developer ID|tccutil|PermissionsResetForBuild|~\/Library\//i,
   );
-  assert.doesNotMatch(html, /releases\/download\/v2\.0\.1\/[^"']+\.sha256/);
+  assert.doesNotMatch(html, /releases\/download\/v2\.0\.2\/[^"']+\.sha256/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);
 });
 
@@ -80,11 +80,14 @@ test("describes only the published PTT2me menu", async () => {
   assert.match(html, /href="#menu"/);
   const guide = html.match(/<section[^>]*id="menu"[\s\S]*?<\/section>/)?.[0] ?? "";
   assert.match(guide, /Как пользоваться меню/);
-  assert.match(guide, /пункты опубликованной версии 2\.0\.1/);
+  assert.match(guide, /пункты опубликованной версии 2\.0\.2/);
   for (const label of [
     "Статус и версия",
     "Готово, Запись…, Распознавание…",
-    "PTT2me 2.0.1",
+    "PTT2me 2.0.2",
+    "Репозиторий на GitHub",
+    "Сайт PTT2me",
+    "Справка…",
     "Клавиша активации",
     "Текущая: …",
     "Назначить…",
@@ -122,14 +125,21 @@ test("describes only the published PTT2me menu", async () => {
   assert.doesNotMatch(html, /Готовится|пока нет в опубликованной версии/i);
 });
 
-test("summarizes the confirmed-insertion and fallback behavior released in 2.0.1", async () => {
-  const html = await renderHome();
-  const releaseNotes = html.match(/<section[^>]*id="new"[\s\S]*?<\/section>/)?.[0] ?? "";
-  assert.match(releaseNotes, /Что нового/);
-  assert.match(releaseNotes, /Как только PTT2me подтверждает, что текст вставлен в то же поле/);
-  assert.match(releaseNotes, /Если вы уже скопировали что-то новое, оно останется в буфере/);
-  assert.match(releaseNotes, /Если подтвердить вставку не удалось, PTT2me ждёт 750 мс/);
-  assert.match(releaseNotes, /250, 500, 750 или 1000 мс/);
-  assert.match(releaseNotes, /Выбор сохраняется после перезапуска/);
-  assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/v2\.0\.0\b/);
+test("announces the version submenu and offline help in both themes", async () => {
+  for (const path of ["/", "/new/"]) {
+    const response = await renderWorker(root, path);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    const releaseNotes = html.match(/<section[^>]*id="new"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.match(releaseNotes, /Версия 2\.0\.2/);
+    assert.match(releaseNotes, /Репозиторий и сайт под рукой/);
+    assert.match(releaseNotes, /Справка работает без интернета/);
+    const guide = html.match(/<section[^>]*id="menu"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.match(guide, /Нажмите на строку с названием и версией/);
+    assert.match(guide, /Справка….*Интернет не нужен/);
+    const downloadLinks = [...html.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]);
+    assert.equal(downloadLinks.length, 4);
+    for (const url of downloadLinks) assert.match(url, download);
+    assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/v2\.0\.[01]\b/);
+  }
 });

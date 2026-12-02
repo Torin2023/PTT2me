@@ -3,9 +3,9 @@ import SiteDesignSwitch from "./site-design-switch";
 import MenuGuide from "./menu-guide";
 
 const DOWNLOAD_URL =
-  "https://github.com/Torin2023/PTT2me/releases/download/v2.0.1/PTT2me-2.0.1-full-macos-arm64.dmg";
+  "https://github.com/Torin2023/PTT2me/releases/download/v2.0.2/PTT2me-2.0.2-full-macos-arm64.dmg";
 const REPOSITORY_URL = "https://github.com/Torin2023/PTT2me";
-const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v2.0.1`;
+const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v2.0.2`;
 const GUIDE_URL = `${REPOSITORY_URL}/blob/main/README.md`;
 
 const steps = [
@@ -57,7 +57,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <p className="eyebrow">
             <span className="eyebrow-line" aria-hidden="true" />
             Локальная диктовка для macOS
-            <span className="preview-badge">Preview 2.0.1</span>
+            <span className="preview-badge">Preview 2.0.2</span>
           </p>
           <h1>
             {light ? <>Говорите,<br /><span>а не печатайте.</span></> : <>Диктуйте вместо набора<span>.</span></>}
@@ -81,7 +81,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           </p>
           <div className="hero-actions">
             <a className="button" href={DOWNLOAD_URL}>
-              Скачать PTT2me 2.0.1
+              Скачать PTT2me 2.0.2
               <span aria-hidden="true">↘</span>
             </a>
             <a className="text-link" href="#install">
@@ -184,29 +184,27 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
 
       <section className="section updates-section" id="new" aria-labelledby="new-title">
         <div className="section-heading">
-          <p className="eyebrow">Версия 2.0.1</p>
+          <p className="eyebrow">Версия 2.0.2</p>
           <h2 id="new-title">Что нового</h2>
         </div>
         <div className="update-cards">
           <article>
-            <h3>Буфер быстрее возвращается к прежнему содержимому</h3>
+            <h3>Репозиторий и сайт под рукой</h3>
             <p>
-              Как только PTT2me подтверждает, что текст вставлен в то же поле,
-              приложение возвращает содержимое буфера обмена. Если вы уже
-              скопировали что-то новое, оно останется в буфере.
+              Откройте меню PTT2me и выберите строку с названием и версией.
+              Из неё можно перейти на сайт или в репозиторий на GitHub.
             </p>
           </article>
           <article>
-            <h3>Пауза, если вставку не удалось подтвердить</h3>
+            <h3>Справка работает без интернета</h3>
             <p>
-              Если подтвердить вставку не удалось, PTT2me ждёт 750 мс по умолчанию.
-              Можно выбрать 250, 500, 750 или 1000 мс.
-              Выбор сохраняется после перезапуска.
+              В том же подменю выберите «Справка…». В отдельном окне вы найдёте
+              подсказки по диктовке и узнаете, когда пригодится каждая настройка.
             </p>
           </article>
         </div>
         <p className="fine-print">
-          <a href="#menu">Как настроить восстановление буфера</a>
+          <a href="#menu">Как пользоваться меню</a>
         </p>
       </section>
 
@@ -239,7 +237,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <h2>Установите PTT2me</h2>
           <p>Для Mac с чипом Apple (M1 и новее) и macOS 13 Ventura или новее.</p>
           <a className="button" href={DOWNLOAD_URL}>
-            Скачать PTT2me 2.0.1
+            Скачать PTT2me 2.0.2
             <span aria-hidden="true">↘</span>
           </a>
         </div>
@@ -307,7 +305,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           </ol>
           <p className="update-legacy">
             Если у вас версия 1.0.5, 1.1.0 или 1.1.1,{" "}
-            <a href={DOWNLOAD_URL}>скачайте 2.0.1 по прямой ссылке</a> и замените приложение
+            <a href={DOWNLOAD_URL}>скачайте 2.0.2 по прямой ссылке</a> и замените приложение
             в «Программах». Встроенное обновление в этих версиях не сработает.
           </p>
         </div>
@@ -319,7 +317,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           PTT2me
         </a>
         <div>
-          <a href={RELEASE_URL}>О версии 2.0.1</a>
+          <a href={RELEASE_URL}>О версии 2.0.2</a>
           <a href={GUIDE_URL}>Документация</a>
           <a href={REPOSITORY_URL}>Исходный код</a>
         </div>
