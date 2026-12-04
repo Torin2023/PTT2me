@@ -109,7 +109,8 @@ mod tests {
         for topic in [
             "Клавиша активации",
             "Порог удержания",
-            "Пробел в конце",
+            super::super::TRAILING_SPACE_TITLE,
+            super::super::CHECK_FOR_UPDATES_TITLE,
             "Восстановление буфера",
             "Распознавание",
             "Обновления",

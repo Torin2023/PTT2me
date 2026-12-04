@@ -26,6 +26,9 @@ use crate::preferences::{HoldThreshold, Preferences, TriggerKey};
 use crate::state::{AppStatus, PermissionKind};
 use crate::updater::{ArtifactKind, RetryAction, UpdateFailure, UpdaterState};
 
+const CHECK_FOR_UPDATES_TITLE: &str = "Проверить обновления";
+const TRAILING_SPACE_TITLE: &str = "Пробел в конце фразы";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SymbolStyle {
     Template,
@@ -114,13 +117,13 @@ impl UpdaterMenuProjection {
         };
         match state {
             UpdaterState::Idle => Self::action(
-                "Проверить обновления…".to_owned(),
+                CHECK_FOR_UPDATES_TITLE.to_owned(),
                 UpdaterMenuAction::CheckForUpdates,
             ),
             UpdaterState::Checking { .. } => Self::information("Проверка обновлений…".to_owned()),
             UpdaterState::Current => Self::information_and_action(
                 "Установлена актуальная версия".to_owned(),
-                "Проверить снова…".to_owned(),
+                CHECK_FOR_UPDATES_TITLE.to_owned(),
                 UpdaterMenuAction::CheckForUpdates,
                 true,
             ),
@@ -154,13 +157,13 @@ impl UpdaterMenuProjection {
                     "Обновление {} требует macOS {}",
                     release.version, required_macos
                 ),
-                "Проверить снова…".to_owned(),
+                CHECK_FOR_UPDATES_TITLE.to_owned(),
                 UpdaterMenuAction::CheckForUpdates,
                 true,
             ),
             UpdaterState::UnpublishedLocal => Self::information_and_action(
                 "Локальная версия новее опубликованной".to_owned(),
-                "Проверить снова…".to_owned(),
+                CHECK_FOR_UPDATES_TITLE.to_owned(),
                 UpdaterMenuAction::CheckForUpdates,
                 true,
             ),
@@ -884,7 +887,8 @@ impl MenuBar {
                     menu.addItem(&parent);
                 }
                 MenuEntry::TrailingSpace => {
-                    let item = menu_item(mtm, "Пробел в конце", Some(sel!(toggleTrailingSpace:)));
+                    let item =
+                        menu_item(mtm, TRAILING_SPACE_TITLE, Some(sel!(toggleTrailingSpace:)));
                     unsafe {
                         item.setTarget(Some(&target));
                         item.setEnabled(true);
@@ -1423,10 +1427,28 @@ mod tests {
 
         let idle = UpdaterMenuProjection::from_state(Some(&UpdaterState::Idle), true, None);
         assert!(!idle.information_visible);
-        assert_eq!(idle.action_title, "Проверить обновления…");
+        assert_eq!(idle.action_title, "Проверить обновления");
         assert!(idle.action_visible);
         assert!(idle.action_enabled);
         assert_eq!(idle.action, Some(UpdaterMenuAction::CheckForUpdates));
+    }
+
+    #[test]
+    fn rechecking_updates_keeps_the_same_menu_title_and_action() {
+        for state in [
+            UpdaterState::Current,
+            UpdaterState::UnpublishedLocal,
+            UpdaterState::Incompatible {
+                release: updater_release(),
+                required_macos: MacOsVersion::parse("99.0").unwrap(),
+            },
+        ] {
+            let projection = UpdaterMenuProjection::from_state(Some(&state), true, None);
+            assert_eq!(projection.action_title, "Проверить обновления");
+            assert_eq!(projection.action, Some(UpdaterMenuAction::CheckForUpdates));
+            assert!(projection.information_visible);
+            assert!(projection.action_visible && projection.action_enabled);
+        }
     }
 
     #[test]
