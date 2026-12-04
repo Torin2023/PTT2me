@@ -137,9 +137,9 @@ PTT2me 2.0.2
 
 The updater action changes when a signed release is available or downloaded.
 
-The first row always shows dictation status. An update error or
-`Версия устарела` appears after it only when applicable; routine progress
-and a current installation do not add a notice.
+The first row always shows dictation status. When applicable, it also shows
+update progress, an update error, or `Версия устарела`. Ordinary use with a
+current installation leaves the right-hand part empty.
 The version row opens project links, manual update check, and a built-in
 Russian help window that works offline. While a permission is missing,
 `Открыть настройки…` opens its exact Privacy & Security pane and can be used
