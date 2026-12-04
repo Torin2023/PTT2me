@@ -587,11 +587,6 @@ declare_class!(
     // SAFETY: `quit:` has the Cocoa action signature `(id) -> void` and is
     // invoked by AppKit on the main thread.
     unsafe impl MenuTarget {
-        #[method(openProjectRepository:)]
-        fn open_project_repository(&self, _sender: &AnyObject) {
-            about::open_link(about::REPOSITORY_URL);
-        }
-
         #[method(openProjectWebsite:)]
         fn open_project_website(&self, _sender: &AnyObject) {
             about::open_link(about::WEBSITE_URL);
@@ -1198,9 +1193,9 @@ pub fn check_about_submenu_on_main_thread() {
         );
         assert!(version.isEnabled());
         let submenu = version.submenu().expect("version must open a submenu");
-        assert_eq!(submenu.numberOfItems(), 4);
+        assert_eq!(submenu.numberOfItems(), 3);
         assert_eq!(
-            &*submenu.itemAtIndex(3).unwrap() as *const _,
+            &*submenu.itemAtIndex(2).unwrap() as *const _,
             &*check as *const _
         );
         assert_eq!(check.title().to_string(), CHECK_FOR_UPDATES_TITLE);
@@ -1209,7 +1204,6 @@ pub fn check_about_submenu_on_main_thread() {
         assert!(check.isHidden());
         assert!(!check.isEnabled());
         for (index, (title, action)) in [
-            ("Репозиторий на GitHub", sel!(openProjectRepository:)),
             ("Сайт PTT2me", sel!(openProjectWebsite:)),
             ("Справка…", sel!(showProjectHelp:)),
         ]

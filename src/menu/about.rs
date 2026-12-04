@@ -7,7 +7,6 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, NSURL};
 use std::cell::RefCell;
 
-pub(super) const REPOSITORY_URL: &str = "https://github.com/Torin2023/PTT2me";
 pub(super) const WEBSITE_URL: &str = "https://torin2023.github.io/PTT2me/";
 const HELP: &str = include_str!("help-ru.txt");
 
@@ -20,7 +19,6 @@ pub(super) fn version_item(
     let submenu = unsafe { NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title)) };
     unsafe { submenu.setAutoenablesItems(false) };
     for (title, action) in [
-        ("Репозиторий на GitHub", sel!(openProjectRepository:)),
         ("Сайт PTT2me", sel!(openProjectWebsite:)),
         ("Справка…", sel!(showProjectHelp:)),
     ] {
