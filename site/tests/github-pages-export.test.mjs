@@ -132,7 +132,7 @@ test("exports a deployable static site without the server bundle", async () => {
     });
 
     const html = await readFile(join(outputDirectory, "index.html"), "utf8");
-    assert.match(html, /Preview 2\.0\.2/);
+    assert.match(html, /Preview 2\.0\.3/);
     assert.match(html, /\/PTT2me\/_next\/static\//);
     assert.doesNotMatch(html, /<script\b/i);
     assert.doesNotMatch(html, /rel="modulepreload"/i);
@@ -152,8 +152,9 @@ test("exports a deployable static site without the server bundle", async () => {
 
     const light = await readFile(join(outputDirectory, "new", "index.html"), "utf8");
     for (const page of [html, light]) {
-      assert.match(page, /Справка работает без интернета/);
-      const expected = "https://github.com/Torin2023/PTT2me/releases/download/v2.0.2/PTT2me-2.0.2-full-macos-arm64.dmg";
+      assert.match(page, /Справка….*Интернет не нужен/);
+      assert.match(page, /Проверка обновлений в подменю версии/);
+      const expected = "https://github.com/Torin2023/PTT2me/releases/download/v2.0.3/PTT2me-2.0.3-full-macos-arm64.dmg";
       assert.deepEqual([...page.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]), Array(4).fill(expected));
       const copy = page.match(/<div class="hero-copy">([\s\S]*?)<div class="hero-actions">/)?.[1] ?? "";
       const privacy = copy.match(/<p class="hero-privacy">([\s\S]*?)<\/p>/)?.[1] ?? "";
