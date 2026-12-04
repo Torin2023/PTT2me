@@ -62,6 +62,14 @@ struct UpdaterMenuProjection {
 }
 
 impl UpdaterMenuProjection {
+    fn shows_check_in_version_menu(&self) -> bool {
+        self.action_visible && self.action == Some(UpdaterMenuAction::CheckForUpdates)
+    }
+
+    fn shows_action_in_main_menu(&self) -> bool {
+        self.action_visible && !self.shows_check_in_version_menu()
+    }
+
     fn hidden() -> Self {
         Self {
             information_title: String::new(),
@@ -716,6 +724,7 @@ pub struct MenuBar {
     status_action_row: Retained<NSMenuItem>,
     updater_info_row: Retained<NSMenuItem>,
     updater_action_row: Retained<NSMenuItem>,
+    updater_check_row: Retained<NSMenuItem>,
     current_trigger_row: Retained<NSMenuItem>,
     threshold_rows: [Retained<NSMenuItem>; 3],
     trailing_space_row: Retained<NSMenuItem>,
@@ -784,6 +793,7 @@ impl MenuBar {
         let mut status_action_row = None;
         let mut updater_info_row = None;
         let mut updater_action_row = None;
+        let mut updater_check_row = None;
         let mut current_trigger_row = None;
         let mut threshold_rows = Vec::with_capacity(HoldThreshold::OPTIONS.len());
         let mut trailing_space_row = None;
@@ -800,7 +810,9 @@ impl MenuBar {
                     status_row = Some(item);
                 }
                 MenuEntry::Version => {
-                    menu.addItem(&about::version_item(mtm, &target));
+                    let (version, check) = about::version_item(mtm, &target);
+                    menu.addItem(&version);
+                    updater_check_row = Some(check);
                 }
                 MenuEntry::UpdaterInfo => {
                     let item = menu_item(mtm, "", None);
@@ -988,6 +1000,8 @@ impl MenuBar {
                 .expect("menu descriptor must contain the updater information row"),
             updater_action_row: updater_action_row
                 .expect("menu descriptor must contain the updater action row"),
+            updater_check_row: updater_check_row
+                .expect("version submenu must contain the update check row"),
             current_trigger_row: current_trigger_row
                 .expect("menu descriptor must contain the current trigger row"),
             threshold_rows: threshold_rows
@@ -1064,6 +1078,8 @@ impl MenuBar {
         last_open_failure: Option<UpdateFailure>,
     ) {
         let projection = UpdaterMenuProjection::from_state(state, open_enabled, last_open_failure);
+        let show_main_action = projection.shows_action_in_main_menu();
+        let show_version_check = projection.shows_check_in_version_menu();
         unsafe {
             self.updater_info_row
                 .setTitle(&NSString::from_str(&projection.information_title));
@@ -1071,10 +1087,12 @@ impl MenuBar {
                 .setHidden(!projection.information_visible);
             self.updater_action_row
                 .setTitle(&NSString::from_str(&projection.action_title));
+            self.updater_action_row.setHidden(!show_main_action);
             self.updater_action_row
-                .setHidden(!projection.action_visible);
-            self.updater_action_row
-                .setEnabled(projection.action_enabled);
+                .setEnabled(show_main_action && projection.action_enabled);
+            self.updater_check_row.setHidden(!show_version_check);
+            self.updater_check_row
+                .setEnabled(show_version_check && projection.action_enabled);
         }
         self._target.ivars().updater_action.set(projection.action);
     }
@@ -1173,7 +1191,7 @@ pub fn check_about_submenu_on_main_thread() {
         updater_tx,
         false,
     );
-    let version = about::version_item(mtm, &target);
+    let (version, check) = about::version_item(mtm, &target);
     unsafe {
         assert_eq!(
             version.title().to_string(),
@@ -1181,7 +1199,16 @@ pub fn check_about_submenu_on_main_thread() {
         );
         assert!(version.isEnabled());
         let submenu = version.submenu().expect("version must open a submenu");
-        assert_eq!(submenu.numberOfItems(), 3);
+        assert_eq!(submenu.numberOfItems(), 4);
+        assert_eq!(
+            &*submenu.itemAtIndex(3).unwrap() as *const _,
+            &*check as *const _
+        );
+        assert_eq!(check.title().to_string(), CHECK_FOR_UPDATES_TITLE);
+        assert_eq!(check.action(), Some(sel!(performUpdaterAction:)));
+        assert!(check.target().is_some());
+        assert!(check.isHidden());
+        assert!(!check.isEnabled());
         for (index, (title, action)) in [
             ("Репозиторий на GitHub", sel!(openProjectRepository:)),
             ("Сайт PTT2me", sel!(openProjectWebsite:)),
@@ -1428,7 +1455,8 @@ mod tests {
         let idle = UpdaterMenuProjection::from_state(Some(&UpdaterState::Idle), true, None);
         assert!(!idle.information_visible);
         assert_eq!(idle.action_title, "Проверить обновления");
-        assert!(idle.action_visible);
+        assert!(idle.shows_check_in_version_menu());
+        assert!(!idle.shows_action_in_main_menu());
         assert!(idle.action_enabled);
         assert_eq!(idle.action, Some(UpdaterMenuAction::CheckForUpdates));
     }
@@ -1447,7 +1475,9 @@ mod tests {
             assert_eq!(projection.action_title, "Проверить обновления");
             assert_eq!(projection.action, Some(UpdaterMenuAction::CheckForUpdates));
             assert!(projection.information_visible);
-            assert!(projection.action_visible && projection.action_enabled);
+            assert!(projection.shows_check_in_version_menu());
+            assert!(!projection.shows_action_in_main_menu());
+            assert!(projection.action_enabled);
         }
     }
 
@@ -1475,6 +1505,8 @@ mod tests {
             assert_eq!(projection.information_title, expected);
             assert_eq!(projection.action_title, "Скачать обновление 1.0.6…");
             assert_eq!(projection.action, Some(UpdaterMenuAction::DownloadUpdate));
+            assert!(projection.shows_action_in_main_menu());
+            assert!(!projection.shows_check_in_version_menu());
         }
 
         let repair = UpdaterMenuProjection::from_state(
@@ -1504,7 +1536,8 @@ mod tests {
             None,
         );
         assert_eq!(checking.information_title, "Проверка обновлений…");
-        assert!(!checking.action_visible);
+        assert!(!checking.shows_action_in_main_menu());
+        assert!(!checking.shows_check_in_version_menu());
 
         let downloading = UpdaterMenuProjection::from_state(
             Some(&UpdaterState::Downloading {

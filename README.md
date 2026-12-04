@@ -113,7 +113,7 @@ PTT2me 2.0.2
   Репозиторий на GitHub
   Сайт PTT2me
   Справка…
-Проверить обновления
+  Проверить обновления
 Открыть настройки…   (only while a required permission is missing)
 Клавиша активации
   <selected key>
@@ -347,7 +347,7 @@ through the flow described below.
 
 - The first automatic manifest request starts no earlier than 60 seconds after
   launch. Later automatic requests run no more than once per 24 hours.
-  `Проверить обновления` bypasses the interval.
+  `Проверить обновления` in the version submenu bypasses the interval.
 - The signed release record is requested from GitHub Pages without a user,
   device, or telemetry identifier. The endpoint is
   `https://torin2023.github.io/PTT2me/channels/stable.json`. A previously
