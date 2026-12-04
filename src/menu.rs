@@ -26,6 +26,9 @@ use crate::preferences::{HoldThreshold, Preferences, TriggerKey};
 use crate::state::{AppStatus, PermissionKind};
 use crate::updater::{ArtifactKind, RetryAction, UpdateFailure, UpdaterState};
 
+const CHECK_FOR_UPDATES_TITLE: &str = "Проверить обновления";
+const TRAILING_SPACE_TITLE: &str = "Пробел в конце фразы";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SymbolStyle {
     Template,
@@ -51,7 +54,6 @@ pub(crate) enum UpdaterMenuAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct UpdaterMenuProjection {
     information_title: String,
-    information_visible: bool,
     action_title: String,
     action_visible: bool,
     action_enabled: bool,
@@ -59,10 +61,17 @@ struct UpdaterMenuProjection {
 }
 
 impl UpdaterMenuProjection {
+    fn shows_check_in_version_menu(&self) -> bool {
+        self.action_visible && self.action == Some(UpdaterMenuAction::CheckForUpdates)
+    }
+
+    fn shows_action_in_main_menu(&self) -> bool {
+        self.action_visible && !self.shows_check_in_version_menu()
+    }
+
     fn hidden() -> Self {
         Self {
             information_title: String::new(),
-            information_visible: false,
             action_title: String::new(),
             action_visible: false,
             action_enabled: false,
@@ -73,7 +82,6 @@ impl UpdaterMenuProjection {
     fn information(title: String) -> Self {
         Self {
             information_title: title,
-            information_visible: true,
             ..Self::hidden()
         }
     }
@@ -86,7 +94,6 @@ impl UpdaterMenuProjection {
     ) -> Self {
         Self {
             information_title,
-            information_visible: true,
             action_title,
             action_visible: true,
             action_enabled,
@@ -113,54 +120,50 @@ impl UpdaterMenuProjection {
             return Self::hidden();
         };
         match state {
-            UpdaterState::Idle => Self::action(
-                "Проверить обновления…".to_owned(),
-                UpdaterMenuAction::CheckForUpdates,
-            ),
+            UpdaterState::Idle | UpdaterState::Current | UpdaterState::UnpublishedLocal => {
+                Self::action(
+                    CHECK_FOR_UPDATES_TITLE.to_owned(),
+                    UpdaterMenuAction::CheckForUpdates,
+                )
+            }
             UpdaterState::Checking { .. } => Self::information("Проверка обновлений…".to_owned()),
-            UpdaterState::Current => Self::information_and_action(
-                "Установлена актуальная версия".to_owned(),
-                "Проверить снова…".to_owned(),
-                UpdaterMenuAction::CheckForUpdates,
-                true,
-            ),
-            UpdaterState::Available { release, artifact }
-            | UpdaterState::DivergedLocal { release, artifact } => {
+            UpdaterState::Available { release, artifact } => {
                 let kind = match artifact.kind {
                     ArtifactKind::Update => "без модели",
                     ArtifactKind::Full => "полная версия",
                 };
                 Self::information_and_action(
-                    format!("Доступно обновление {} ({kind})", release.version),
+                    format!(
+                        "Версия устарела: доступно обновление {} ({kind})",
+                        release.version
+                    ),
                     format!("Скачать обновление {}…", release.version),
                     UpdaterMenuAction::DownloadUpdate,
                     true,
                 )
             }
-            UpdaterState::RepairRequired { release, .. } => Self::information_and_action(
-                format!(
-                    "Нужна полная версия {} для восстановления модели",
-                    release.version
-                ),
+            UpdaterState::DivergedLocal { release, .. } => Self::action(
+                format!("Скачать обновление {}…", release.version),
+                UpdaterMenuAction::DownloadUpdate,
+            ),
+            UpdaterState::RepairRequired { release, .. } => Self::action(
                 format!("Скачать полную версию {}…", release.version),
                 UpdaterMenuAction::DownloadUpdate,
-                true,
             ),
             UpdaterState::Incompatible {
                 release,
                 required_macos,
+                outdated,
             } => Self::information_and_action(
-                format!(
-                    "Обновление {} требует macOS {}",
-                    release.version, required_macos
-                ),
-                "Проверить снова…".to_owned(),
-                UpdaterMenuAction::CheckForUpdates,
-                true,
-            ),
-            UpdaterState::UnpublishedLocal => Self::information_and_action(
-                "Локальная версия новее опубликованной".to_owned(),
-                "Проверить снова…".to_owned(),
+                if *outdated {
+                    format!(
+                        "Версия устарела: обновление {} требует macOS {required_macos}",
+                        release.version
+                    )
+                } else {
+                    String::new()
+                },
+                CHECK_FOR_UPDATES_TITLE.to_owned(),
                 UpdaterMenuAction::CheckForUpdates,
                 true,
             ),
@@ -169,6 +172,9 @@ impl UpdaterMenuProjection {
             }
             UpdaterState::Downloading { release, .. } => {
                 Self::information(format!("Загрузка обновления {}…", release.version))
+            }
+            UpdaterState::Opening { release, .. } => {
+                Self::information(format!("Открытие обновления {}…", release.version))
             }
             UpdaterState::ReadyToInstall { release, .. } => {
                 let opening_failed = last_open_failure == Some(UpdateFailure::OpenDmg);
@@ -187,9 +193,6 @@ impl UpdaterMenuProjection {
                     UpdaterMenuAction::OpenDownloadedUpdate,
                     open_enabled,
                 )
-            }
-            UpdaterState::Opening { release, .. } => {
-                Self::information(format!("Открытие обновления {}…", release.version))
             }
             UpdaterState::Failed { failure, retry, .. } => {
                 let action_title = match retry {
@@ -366,7 +369,6 @@ const fn permission_title(permission: PermissionKind) -> &'static str {
 pub enum MenuEntry {
     Status,
     Version,
-    UpdaterInfo,
     UpdaterAction,
     PermissionSettings,
     Trigger,
@@ -378,10 +380,9 @@ pub enum MenuEntry {
     Quit,
 }
 
-pub const MENU_DESCRIPTOR: [MenuEntry; 12] = [
+pub const MENU_DESCRIPTOR: [MenuEntry; 11] = [
     MenuEntry::Status,
     MenuEntry::Version,
-    MenuEntry::UpdaterInfo,
     MenuEntry::UpdaterAction,
     MenuEntry::PermissionSettings,
     MenuEntry::Trigger,
@@ -586,11 +587,6 @@ declare_class!(
     // SAFETY: `quit:` has the Cocoa action signature `(id) -> void` and is
     // invoked by AppKit on the main thread.
     unsafe impl MenuTarget {
-        #[method(openProjectRepository:)]
-        fn open_project_repository(&self, _sender: &AnyObject) {
-            about::open_link(about::REPOSITORY_URL);
-        }
-
         #[method(openProjectWebsite:)]
         fn open_project_website(&self, _sender: &AnyObject) {
             about::open_link(about::WEBSITE_URL);
@@ -703,6 +699,22 @@ impl MenuTarget {
     }
 }
 
+#[derive(Default)]
+struct StatusLine {
+    dictation: String,
+    update: String,
+}
+
+impl StatusLine {
+    fn title(&self) -> String {
+        if self.update.is_empty() {
+            self.dictation.clone()
+        } else {
+            format!("{} · {}", self.dictation, self.update)
+        }
+    }
+}
+
 /// Owns the permanent status menu and projects application and preference state
 /// onto its retained rows without rebuilding it.
 pub struct MenuBar {
@@ -710,9 +722,10 @@ pub struct MenuBar {
     _status_item: Retained<NSStatusItem>,
     _menu: Retained<NSMenu>,
     status_row: Retained<NSMenuItem>,
+    status_line: RefCell<StatusLine>,
     status_action_row: Retained<NSMenuItem>,
-    updater_info_row: Retained<NSMenuItem>,
     updater_action_row: Retained<NSMenuItem>,
+    updater_check_row: Retained<NSMenuItem>,
     current_trigger_row: Retained<NSMenuItem>,
     threshold_rows: [Retained<NSMenuItem>; 3],
     trailing_space_row: Retained<NSMenuItem>,
@@ -779,8 +792,8 @@ impl MenuBar {
 
         let mut status_row = None;
         let mut status_action_row = None;
-        let mut updater_info_row = None;
         let mut updater_action_row = None;
+        let mut updater_check_row = None;
         let mut current_trigger_row = None;
         let mut threshold_rows = Vec::with_capacity(HoldThreshold::OPTIONS.len());
         let mut trailing_space_row = None;
@@ -797,16 +810,9 @@ impl MenuBar {
                     status_row = Some(item);
                 }
                 MenuEntry::Version => {
-                    menu.addItem(&about::version_item(mtm, &target));
-                }
-                MenuEntry::UpdaterInfo => {
-                    let item = menu_item(mtm, "", None);
-                    unsafe {
-                        item.setEnabled(false);
-                        item.setHidden(true);
-                    }
-                    menu.addItem(&item);
-                    updater_info_row = Some(item);
+                    let (version, check) = about::version_item(mtm, &target);
+                    menu.addItem(&version);
+                    updater_check_row = Some(check);
                 }
                 MenuEntry::UpdaterAction => {
                     let item = menu_item(mtm, "", Some(sel!(performUpdaterAction:)));
@@ -884,7 +890,8 @@ impl MenuBar {
                     menu.addItem(&parent);
                 }
                 MenuEntry::TrailingSpace => {
-                    let item = menu_item(mtm, "Пробел в конце", Some(sel!(toggleTrailingSpace:)));
+                    let item =
+                        menu_item(mtm, TRAILING_SPACE_TITLE, Some(sel!(toggleTrailingSpace:)));
                     unsafe {
                         item.setTarget(Some(&target));
                         item.setEnabled(true);
@@ -978,12 +985,13 @@ impl MenuBar {
             _status_item: status_item,
             _menu: menu,
             status_row: status_row.expect("menu descriptor must contain the status row"),
+            status_line: RefCell::new(StatusLine::default()),
             status_action_row: status_action_row
                 .expect("menu descriptor must contain the status action row"),
-            updater_info_row: updater_info_row
-                .expect("menu descriptor must contain the updater information row"),
             updater_action_row: updater_action_row
                 .expect("menu descriptor must contain the updater action row"),
+            updater_check_row: updater_check_row
+                .expect("version submenu must contain the update check row"),
             current_trigger_row: current_trigger_row
                 .expect("menu descriptor must contain the current trigger row"),
             threshold_rows: threshold_rows
@@ -1025,9 +1033,12 @@ impl MenuBar {
 
         let projection = MenuProjection::from_status(status);
         let status_action = StatusActionProjection::from_status(status);
+        self.status_line
+            .get_mut()
+            .dictation
+            .clone_from(&projection.title);
+        self.refresh_status_line();
         unsafe {
-            self.status_row
-                .setTitle(&NSString::from_str(&projection.title));
             self.status_action_row
                 .setTitle(&NSString::from_str(status_action.title));
             self.status_action_row.setHidden(!status_action.visible);
@@ -1047,10 +1058,13 @@ impl MenuBar {
 
     pub fn render_assignment(&mut self) {
         let _mtm = main_thread_marker();
-        unsafe {
-            self.status_row
-                .setTitle(&NSString::from_str("● Нажмите клавишу…"));
-        }
+        self.status_line.get_mut().dictation = "● Нажмите клавишу…".into();
+        self.refresh_status_line();
+    }
+
+    fn refresh_status_line(&self) {
+        let title = self.status_line.borrow().title();
+        unsafe { self.status_row.setTitle(&NSString::from_str(&title)) };
     }
 
     pub(crate) fn render_updater(
@@ -1060,17 +1074,19 @@ impl MenuBar {
         last_open_failure: Option<UpdateFailure>,
     ) {
         let projection = UpdaterMenuProjection::from_state(state, open_enabled, last_open_failure);
+        let show_main_action = projection.shows_action_in_main_menu();
+        let show_version_check = projection.shows_check_in_version_menu();
+        self.status_line.borrow_mut().update = projection.information_title;
+        self.refresh_status_line();
         unsafe {
-            self.updater_info_row
-                .setTitle(&NSString::from_str(&projection.information_title));
-            self.updater_info_row
-                .setHidden(!projection.information_visible);
             self.updater_action_row
                 .setTitle(&NSString::from_str(&projection.action_title));
+            self.updater_action_row.setHidden(!show_main_action);
             self.updater_action_row
-                .setHidden(!projection.action_visible);
-            self.updater_action_row
-                .setEnabled(projection.action_enabled);
+                .setEnabled(show_main_action && projection.action_enabled);
+            self.updater_check_row.setHidden(!show_version_check);
+            self.updater_check_row
+                .setEnabled(show_version_check && projection.action_enabled);
         }
         self._target.ivars().updater_action.set(projection.action);
     }
@@ -1169,7 +1185,7 @@ pub fn check_about_submenu_on_main_thread() {
         updater_tx,
         false,
     );
-    let version = about::version_item(mtm, &target);
+    let (version, check) = about::version_item(mtm, &target);
     unsafe {
         assert_eq!(
             version.title().to_string(),
@@ -1178,8 +1194,16 @@ pub fn check_about_submenu_on_main_thread() {
         assert!(version.isEnabled());
         let submenu = version.submenu().expect("version must open a submenu");
         assert_eq!(submenu.numberOfItems(), 3);
+        assert_eq!(
+            &*submenu.itemAtIndex(2).unwrap() as *const _,
+            &*check as *const _
+        );
+        assert_eq!(check.title().to_string(), CHECK_FOR_UPDATES_TITLE);
+        assert_eq!(check.action(), Some(sel!(performUpdaterAction:)));
+        assert!(check.target().is_some());
+        assert!(check.isHidden());
+        assert!(!check.isEnabled());
         for (index, (title, action)) in [
-            ("Репозиторий на GitHub", sel!(openProjectRepository:)),
             ("Сайт PTT2me", sel!(openProjectWebsite:)),
             ("Справка…", sel!(showProjectHelp:)),
         ]
@@ -1415,6 +1439,42 @@ mod tests {
     }
 
     #[test]
+    fn merged_status_line_preserves_independent_dictation_and_update_statuses() {
+        let mut status = StatusLine {
+            dictation: MenuProjection::from_status(&AppStatus::Ready).title,
+            update: UpdaterMenuProjection::from_state(Some(&UpdaterState::Idle), true, None)
+                .information_title,
+        };
+        assert_eq!(status.title(), "● Готово");
+        status.update = UpdaterMenuProjection::from_state(Some(&UpdaterState::Current), true, None)
+            .information_title;
+        assert_eq!(status.title(), "● Готово");
+        let release = updater_release();
+        status.update = UpdaterMenuProjection::from_state(
+            Some(&UpdaterState::Available {
+                artifact: selected(ArtifactKind::Update, &release),
+                release,
+            }),
+            true,
+            None,
+        )
+        .information_title;
+        assert_eq!(
+            status.title(),
+            "● Готово · Версия устарела: доступно обновление 1.0.6 (без модели)"
+        );
+        status.dictation = MenuProjection::from_status(&AppStatus::Recording).title;
+        assert!(status.title().starts_with("● Запись… · Версия устарела:"));
+        status.update = diagnostics::update_message(UpdateFailure::Network).into();
+        assert_eq!(
+            status.title(),
+            "● Запись… · Ошибка сети. Проверьте подключение"
+        );
+        status.update.clear();
+        assert_eq!(status.title(), "● Запись…");
+    }
+
+    #[test]
     fn unavailable_updater_is_hidden_while_idle_exposes_only_manual_check() {
         assert_eq!(
             UpdaterMenuProjection::from_state(None, true, None),
@@ -1422,11 +1482,39 @@ mod tests {
         );
 
         let idle = UpdaterMenuProjection::from_state(Some(&UpdaterState::Idle), true, None);
-        assert!(!idle.information_visible);
-        assert_eq!(idle.action_title, "Проверить обновления…");
-        assert!(idle.action_visible);
+        assert!(idle.information_title.is_empty());
+        assert_eq!(idle.action_title, "Проверить обновления");
+        assert!(idle.shows_check_in_version_menu());
+        assert!(!idle.shows_action_in_main_menu());
         assert!(idle.action_enabled);
         assert_eq!(idle.action, Some(UpdaterMenuAction::CheckForUpdates));
+    }
+
+    #[test]
+    fn rechecking_updates_keeps_the_same_menu_title_and_action() {
+        for state in [
+            UpdaterState::Current,
+            UpdaterState::UnpublishedLocal,
+            UpdaterState::Incompatible {
+                release: updater_release(),
+                required_macos: MacOsVersion::parse("99.0").unwrap(),
+                outdated: true,
+            },
+        ] {
+            let projection = UpdaterMenuProjection::from_state(Some(&state), true, None);
+            assert_eq!(projection.action_title, "Проверить обновления");
+            assert_eq!(projection.action, Some(UpdaterMenuAction::CheckForUpdates));
+            assert_eq!(
+                projection.information_title.is_empty(),
+                matches!(
+                    &state,
+                    UpdaterState::Current | UpdaterState::UnpublishedLocal
+                )
+            );
+            assert!(projection.shows_check_in_version_menu());
+            assert!(!projection.shows_action_in_main_menu());
+            assert!(projection.action_enabled);
+        }
     }
 
     #[test]
@@ -1435,11 +1523,11 @@ mod tests {
         for (kind, expected) in [
             (
                 ArtifactKind::Update,
-                "Доступно обновление 1.0.6 (без модели)",
+                "Версия устарела: доступно обновление 1.0.6 (без модели)",
             ),
             (
                 ArtifactKind::Full,
-                "Доступно обновление 1.0.6 (полная версия)",
+                "Версия устарела: доступно обновление 1.0.6 (полная версия)",
             ),
         ] {
             let projection = UpdaterMenuProjection::from_state(
@@ -1453,6 +1541,35 @@ mod tests {
             assert_eq!(projection.information_title, expected);
             assert_eq!(projection.action_title, "Скачать обновление 1.0.6…");
             assert_eq!(projection.action, Some(UpdaterMenuAction::DownloadUpdate));
+            assert!(projection.shows_action_in_main_menu());
+            assert!(!projection.shows_check_in_version_menu());
+        }
+
+        let diverged = UpdaterMenuProjection::from_state(
+            Some(&UpdaterState::DivergedLocal {
+                release: release.clone(),
+                artifact: selected(ArtifactKind::Update, &release),
+            }),
+            true,
+            None,
+        );
+        assert!(diverged.information_title.is_empty());
+        assert_eq!(diverged.action, Some(UpdaterMenuAction::DownloadUpdate));
+        for (outdated, expected) in [
+            (true, "Версия устарела: обновление 1.0.6 требует macOS 99.0"),
+            (false, ""),
+        ] {
+            let incompatible = UpdaterMenuProjection::from_state(
+                Some(&UpdaterState::Incompatible {
+                    release: release.clone(),
+                    required_macos: MacOsVersion::parse("99.0").unwrap(),
+                    outdated,
+                }),
+                true,
+                None,
+            );
+            assert_eq!(incompatible.information_title, expected);
+            assert!(incompatible.shows_check_in_version_menu());
         }
 
         let repair = UpdaterMenuProjection::from_state(
@@ -1463,10 +1580,8 @@ mod tests {
             true,
             None,
         );
-        assert_eq!(
-            repair.information_title,
-            "Нужна полная версия 1.0.6 для восстановления модели"
-        );
+        assert!(repair.information_title.is_empty());
+        assert_eq!(repair.action_title, "Скачать полную версию 1.0.6…");
         assert_eq!(repair.action, Some(UpdaterMenuAction::DownloadUpdate));
     }
 
@@ -1482,7 +1597,8 @@ mod tests {
             None,
         );
         assert_eq!(checking.information_title, "Проверка обновлений…");
-        assert!(!checking.action_visible);
+        assert!(!checking.shows_action_in_main_menu());
+        assert!(!checking.shows_check_in_version_menu());
 
         let downloading = UpdaterMenuProjection::from_state(
             Some(&UpdaterState::Downloading {
@@ -1514,6 +1630,33 @@ mod tests {
 
         let allowed = UpdaterMenuProjection::from_state(Some(&ready_state), true, None);
         assert!(allowed.action_enabled);
+    }
+
+    #[test]
+    fn repair_progress_does_not_claim_the_installed_version_is_outdated() {
+        let release = updater_release();
+        let artifact = selected(ArtifactKind::Full, &release);
+        let rechecking = UpdaterState::RecheckingModel {
+            release: release.clone(),
+            artifact: artifact.clone(),
+            disposition: OfferDisposition::RepairRequired,
+            operation_id: OperationId(1),
+        };
+        assert_eq!(
+            UpdaterMenuProjection::from_state(Some(&rechecking), true, None).information_title,
+            "Проверка модели…"
+        );
+        let opening = UpdaterState::Opening {
+            release,
+            artifact,
+            disposition: OfferDisposition::RepairRequired,
+            path: "/tmp/PTT2me.dmg".into(),
+            operation_id: OperationId(2),
+        };
+        assert_eq!(
+            UpdaterMenuProjection::from_state(Some(&opening), true, None).information_title,
+            "Открытие обновления 1.0.6…"
+        );
     }
 
     #[test]
@@ -1570,7 +1713,7 @@ mod tests {
             Some(UpdateFailure::OpenDmg),
         );
         assert_eq!(current.action, Some(UpdaterMenuAction::CheckForUpdates));
-        assert_eq!(current.information_title, "Установлена актуальная версия");
+        assert!(current.information_title.is_empty());
     }
 
     #[test]
@@ -1612,11 +1755,7 @@ mod tests {
                     false,
                     Some(UpdateFailure::OpenDmg),
                 );
-                assert!(
-                    projection.information_visible
-                        && projection.action_visible
-                        && projection.action_enabled
-                );
+                assert!(projection.action_visible && projection.action_enabled);
                 assert_eq!(projection.action, Some(UpdaterMenuAction::RetryUpdate));
                 assert_eq!(projection.action_title, title);
                 assert!(!projection.information_title.is_empty());
@@ -1767,7 +1906,6 @@ mod tests {
             [
                 MenuEntry::Status,
                 MenuEntry::Version,
-                MenuEntry::UpdaterInfo,
                 MenuEntry::UpdaterAction,
                 MenuEntry::PermissionSettings,
                 MenuEntry::Trigger,

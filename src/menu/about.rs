@@ -1,4 +1,4 @@
-use super::{menu_item, MenuTarget};
+use super::{menu_item, MenuTarget, CHECK_FOR_UPDATES_TITLE};
 use objc2::{rc::Retained, sel};
 use objc2_app_kit::{
     NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSFont, NSMenu, NSMenuItem,
@@ -7,17 +7,18 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, NSURL};
 use std::cell::RefCell;
 
-pub(super) const REPOSITORY_URL: &str = "https://github.com/Torin2023/PTT2me";
 pub(super) const WEBSITE_URL: &str = "https://torin2023.github.io/PTT2me/";
 const HELP: &str = include_str!("help-ru.txt");
 
-pub(super) fn version_item(mtm: MainThreadMarker, target: &MenuTarget) -> Retained<NSMenuItem> {
+pub(super) fn version_item(
+    mtm: MainThreadMarker,
+    target: &MenuTarget,
+) -> (Retained<NSMenuItem>, Retained<NSMenuItem>) {
     let title = concat!("PTT2me ", env!("CARGO_PKG_VERSION"));
     let parent = menu_item(mtm, title, None);
     let submenu = unsafe { NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title)) };
     unsafe { submenu.setAutoenablesItems(false) };
     for (title, action) in [
-        ("Репозиторий на GitHub", sel!(openProjectRepository:)),
         ("Сайт PTT2me", sel!(openProjectWebsite:)),
         ("Справка…", sel!(showProjectHelp:)),
     ] {
@@ -29,9 +30,20 @@ pub(super) fn version_item(mtm: MainThreadMarker, target: &MenuTarget) -> Retain
         }
         submenu.addItem(&item);
     }
+    let check = menu_item(
+        mtm,
+        CHECK_FOR_UPDATES_TITLE,
+        Some(sel!(performUpdaterAction:)),
+    );
+    unsafe {
+        check.setTarget(Some(target));
+        check.setEnabled(false);
+        check.setHidden(true);
+    }
+    submenu.addItem(&check);
     parent.setSubmenu(Some(&submenu));
     unsafe { parent.setEnabled(true) };
-    parent
+    (parent, check)
 }
 
 pub(super) fn open_link(address: &'static str) {
@@ -109,7 +121,8 @@ mod tests {
         for topic in [
             "Клавиша активации",
             "Порог удержания",
-            "Пробел в конце",
+            super::super::TRAILING_SPACE_TITLE,
+            super::super::CHECK_FOR_UPDATES_TITLE,
             "Восстановление буфера",
             "Распознавание",
             "Обновления",

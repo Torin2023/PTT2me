@@ -108,12 +108,11 @@ dictation.
 The menu contains the trigger controls:
 
 ```text
-<status>
-PTT2me 2.0.2
-  Репозиторий на GitHub
+● Готово
+PTT2me 2.0.3
   Сайт PTT2me
   Справка…
-Проверить обновления…
+  Проверить обновления
 Открыть настройки…   (only while a required permission is missing)
 Клавиша активации
   <selected key>
@@ -123,7 +122,7 @@ PTT2me 2.0.2
   250 мс
   500 мс
   750 мс
-Пробел в конце
+Пробел в конце фразы
 Восстановление буфера
   250 / 500 / 750 / 1000 мс
 Распознавание
@@ -137,8 +136,11 @@ PTT2me 2.0.2
 
 The updater action changes when a signed release is available or downloaded.
 
-The first row shows dictation status. The version row opens project links
-and a built-in Russian help window that works offline. While a permission is missing,
+The first row always shows dictation status. When applicable, it also shows
+update progress, an update error, or `Версия устарела`. Ordinary use with a
+current installation leaves the right-hand part empty.
+The version row opens the project website, manual update check, and a built-in
+Russian help window that works offline. While a permission is missing,
 `Открыть настройки…` opens its exact Privacy & Security pane and can be used
 repeatedly.
 
@@ -151,7 +153,7 @@ Choose one of the exact `Порог удержания` values: 250, 500, or 750
 shorter than the selected value is replayed normally; a longer hold records
 and is consumed so it does not type or invoke its usual system action.
 
-`Пробел в конце` is disabled by default. When enabled, PTT2me appends one
+`Пробел в конце фразы` is disabled by default. When enabled, PTT2me appends one
 ASCII space to each non-empty recognized phrase after trimming outer
 whitespace. The option persists across application restarts. Recognition
 punctuation is never added, removed, or rewritten by PTT2me.
@@ -347,7 +349,7 @@ through the flow described below.
 
 - The first automatic manifest request starts no earlier than 60 seconds after
   launch. Later automatic requests run no more than once per 24 hours.
-  `Проверить обновления…` bypasses the interval.
+  `Проверить обновления` in the version submenu bypasses the interval.
 - The signed release record is requested from GitHub Pages without a user,
   device, or telemetry identifier. The endpoint is
   `https://torin2023.github.io/PTT2me/channels/stable.json`. A previously
@@ -401,7 +403,7 @@ Starting with the published 1.1.0 build, PTT2me keeps:
   `~/Library/Application Support/PTT2me/models/` (separate folders for v3 and v4);
 - the cached signed release record and verified downloaded DMGs below
   `~/Library/Caches/com.ptt2me.app/`;
-- trigger, threshold, `Пробел в конце`, last network-check timestamp, and
+- trigger, threshold, `Пробел в конце фразы`, last network-check timestamp, and
   `PermissionsResetForBuild` / `PermissionsSetupCompletedForBuild`
   markers in macOS user defaults, normally represented by
   `~/Library/Preferences/com.ptt2me.app.plist`.

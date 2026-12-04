@@ -143,6 +143,7 @@ pub enum UpdaterState {
     Incompatible {
         release: Box<VerifiedRelease>,
         required_macos: MacOsVersion,
+        outdated: bool,
     },
     UnpublishedLocal,
     RecheckingModel {
@@ -579,6 +580,7 @@ impl Updater {
             self.state = UpdaterState::Incompatible {
                 release: Box::new(release),
                 required_macos,
+                outdated: disposition == ReleaseDisposition::Available,
             };
             return;
         }
