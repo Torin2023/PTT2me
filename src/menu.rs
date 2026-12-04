@@ -24,7 +24,7 @@ use crate::diagnostics;
 use crate::hotkey::{AssignmentEpoch, HotkeyControl};
 use crate::preferences::{HoldThreshold, Preferences, TriggerKey};
 use crate::state::{AppStatus, PermissionKind};
-use crate::updater::{ArtifactKind, RetryAction, UpdateFailure, UpdaterState};
+use crate::updater::{ArtifactKind, OfferDisposition, RetryAction, UpdateFailure, UpdaterState};
 
 const CHECK_FOR_UPDATES_TITLE: &str = "Проверить обновления";
 const TRAILING_SPACE_TITLE: &str = "Пробел в конце фразы";
@@ -79,6 +79,17 @@ impl UpdaterMenuProjection {
         }
     }
 
+    fn pending_offer_notice(
+        disposition: OfferDisposition,
+        version: impl std::fmt::Display,
+    ) -> String {
+        if disposition == OfferDisposition::Available {
+            format!("Версия устарела: доступно обновление {version}")
+        } else {
+            String::new()
+        }
+    }
+
     fn information(title: String) -> Self {
         Self {
             information_title: title,
@@ -120,37 +131,35 @@ impl UpdaterMenuProjection {
             return Self::hidden();
         };
         match state {
-            UpdaterState::Idle | UpdaterState::Current => Self::action(
-                CHECK_FOR_UPDATES_TITLE.to_owned(),
-                UpdaterMenuAction::CheckForUpdates,
-            ),
-            UpdaterState::Checking { .. } => Self::information("Проверка обновлений…".to_owned()),
-            UpdaterState::Available { release, artifact }
-            | UpdaterState::DivergedLocal { release, artifact } => {
+            UpdaterState::Idle | UpdaterState::Current | UpdaterState::UnpublishedLocal => {
+                Self::action(
+                    CHECK_FOR_UPDATES_TITLE.to_owned(),
+                    UpdaterMenuAction::CheckForUpdates,
+                )
+            }
+            UpdaterState::Checking { .. } => Self::hidden(),
+            UpdaterState::Available { release, artifact } => {
                 let kind = match artifact.kind {
                     ArtifactKind::Update => "без модели",
                     ArtifactKind::Full => "полная версия",
                 };
-                let prefix = if matches!(state, UpdaterState::Available { .. }) {
-                    "Версия устарела: доступно обновление"
-                } else {
-                    "Доступно обновление"
-                };
                 Self::information_and_action(
-                    format!("{prefix} {} ({kind})", release.version),
+                    format!(
+                        "Версия устарела: доступно обновление {} ({kind})",
+                        release.version
+                    ),
                     format!("Скачать обновление {}…", release.version),
                     UpdaterMenuAction::DownloadUpdate,
                     true,
                 )
             }
-            UpdaterState::RepairRequired { release, .. } => Self::information_and_action(
-                format!(
-                    "Нужна полная версия {} для восстановления модели",
-                    release.version
-                ),
+            UpdaterState::DivergedLocal { release, .. } => Self::action(
+                format!("Скачать обновление {}…", release.version),
+                UpdaterMenuAction::DownloadUpdate,
+            ),
+            UpdaterState::RepairRequired { release, .. } => Self::action(
                 format!("Скачать полную версию {}…", release.version),
                 UpdaterMenuAction::DownloadUpdate,
-                true,
             ),
             UpdaterState::Incompatible {
                 release,
@@ -163,34 +172,38 @@ impl UpdaterMenuProjection {
                         release.version
                     )
                 } else {
-                    format!(
-                        "Обновление {} требует macOS {required_macos}",
-                        release.version
-                    )
+                    String::new()
                 },
                 CHECK_FOR_UPDATES_TITLE.to_owned(),
                 UpdaterMenuAction::CheckForUpdates,
                 true,
             ),
-            UpdaterState::UnpublishedLocal => Self::information_and_action(
-                "Локальная версия новее опубликованной".to_owned(),
-                CHECK_FOR_UPDATES_TITLE.to_owned(),
-                UpdaterMenuAction::CheckForUpdates,
-                true,
-            ),
-            UpdaterState::RecheckingModel { .. } => {
-                Self::information("Проверка модели…".to_owned())
+            UpdaterState::RecheckingModel {
+                release,
+                disposition,
+                ..
             }
-            UpdaterState::Downloading { release, .. } => {
-                Self::information(format!("Загрузка обновления {}…", release.version))
+            | UpdaterState::Downloading {
+                release,
+                disposition,
+                ..
             }
-            UpdaterState::ReadyToInstall { release, .. } => {
+            | UpdaterState::Opening {
+                release,
+                disposition,
+                ..
+            } => Self::information(Self::pending_offer_notice(*disposition, &release.version)),
+            UpdaterState::ReadyToInstall {
+                release,
+                disposition,
+                ..
+            } => {
                 let opening_failed = last_open_failure == Some(UpdateFailure::OpenDmg);
                 Self::information_and_action(
                     if opening_failed {
                         diagnostics::update_message(UpdateFailure::OpenDmg).to_owned()
                     } else {
-                        format!("Обновление {} загружено", release.version)
+                        Self::pending_offer_notice(*disposition, &release.version)
                     },
                     if opening_failed {
                         "Повторить открытие DMG и выйти…"
@@ -201,9 +214,6 @@ impl UpdaterMenuProjection {
                     UpdaterMenuAction::OpenDownloadedUpdate,
                     open_enabled,
                 )
-            }
-            UpdaterState::Opening { release, .. } => {
-                Self::information(format!("Открытие обновления {}…", release.version))
             }
             UpdaterState::Failed { failure, retry, .. } => {
                 let action_title = match retry {
@@ -1523,7 +1533,10 @@ mod tests {
             assert_eq!(projection.action, Some(UpdaterMenuAction::CheckForUpdates));
             assert_eq!(
                 projection.information_title.is_empty(),
-                matches!(&state, UpdaterState::Current)
+                matches!(
+                    &state,
+                    UpdaterState::Current | UpdaterState::UnpublishedLocal
+                )
             );
             assert!(projection.shows_check_in_version_menu());
             assert!(!projection.shows_action_in_main_menu());
@@ -1567,14 +1580,11 @@ mod tests {
             true,
             None,
         );
-        assert_eq!(
-            diverged.information_title,
-            "Доступно обновление 1.0.6 (без модели)"
-        );
+        assert!(diverged.information_title.is_empty());
         assert_eq!(diverged.action, Some(UpdaterMenuAction::DownloadUpdate));
         for (outdated, expected) in [
             (true, "Версия устарела: обновление 1.0.6 требует macOS 99.0"),
-            (false, "Обновление 1.0.6 требует macOS 99.0"),
+            (false, ""),
         ] {
             let incompatible = UpdaterMenuProjection::from_state(
                 Some(&UpdaterState::Incompatible {
@@ -1597,10 +1607,8 @@ mod tests {
             true,
             None,
         );
-        assert_eq!(
-            repair.information_title,
-            "Нужна полная версия 1.0.6 для восстановления модели"
-        );
+        assert!(repair.information_title.is_empty());
+        assert_eq!(repair.action_title, "Скачать полную версию 1.0.6…");
         assert_eq!(repair.action, Some(UpdaterMenuAction::DownloadUpdate));
     }
 
@@ -1615,7 +1623,7 @@ mod tests {
             true,
             None,
         );
-        assert_eq!(checking.information_title, "Проверка обновлений…");
+        assert!(checking.information_title.is_empty());
         assert!(!checking.shows_action_in_main_menu());
         assert!(!checking.shows_check_in_version_menu());
 
@@ -1629,7 +1637,10 @@ mod tests {
             true,
             None,
         );
-        assert_eq!(downloading.information_title, "Загрузка обновления 1.0.6…");
+        assert_eq!(
+            downloading.information_title,
+            "Версия устарела: доступно обновление 1.0.6"
+        );
         assert!(!downloading.action_visible);
 
         let ready_state = UpdaterState::ReadyToInstall {
@@ -1639,7 +1650,10 @@ mod tests {
             path: "/tmp/PTT2me.dmg".into(),
         };
         let blocked = UpdaterMenuProjection::from_state(Some(&ready_state), false, None);
-        assert_eq!(blocked.information_title, "Обновление 1.0.6 загружено");
+        assert_eq!(
+            blocked.information_title,
+            "Версия устарела: доступно обновление 1.0.6"
+        );
         assert_eq!(blocked.action_title, "Открыть DMG и выйти…");
         assert_eq!(
             blocked.action,
@@ -1649,6 +1663,43 @@ mod tests {
 
         let allowed = UpdaterMenuProjection::from_state(Some(&ready_state), true, None);
         assert!(allowed.action_enabled);
+    }
+
+    #[test]
+    fn progress_without_a_newer_release_does_not_add_to_the_status_line() {
+        let release = updater_release();
+        let artifact = selected(ArtifactKind::Full, &release);
+        for state in [
+            UpdaterState::RecheckingModel {
+                release: release.clone(),
+                artifact: artifact.clone(),
+                disposition: OfferDisposition::RepairRequired,
+                operation_id: OperationId(1),
+            },
+            UpdaterState::Downloading {
+                release: release.clone(),
+                artifact: artifact.clone(),
+                disposition: OfferDisposition::RepairRequired,
+                operation_id: OperationId(2),
+            },
+            UpdaterState::ReadyToInstall {
+                release: release.clone(),
+                artifact: artifact.clone(),
+                disposition: OfferDisposition::RepairRequired,
+                path: "/tmp/PTT2me.dmg".into(),
+            },
+            UpdaterState::Opening {
+                release,
+                artifact,
+                disposition: OfferDisposition::RepairRequired,
+                path: "/tmp/PTT2me.dmg".into(),
+                operation_id: OperationId(3),
+            },
+        ] {
+            assert!(UpdaterMenuProjection::from_state(Some(&state), true, None)
+                .information_title
+                .is_empty());
+        }
     }
 
     #[test]
