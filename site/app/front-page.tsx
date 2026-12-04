@@ -3,9 +3,9 @@ import SiteDesignSwitch from "./site-design-switch";
 import MenuGuide from "./menu-guide";
 
 const DOWNLOAD_URL =
-  "https://github.com/Torin2023/PTT2me/releases/download/v2.0.2/PTT2me-2.0.2-full-macos-arm64.dmg";
+  "https://github.com/Torin2023/PTT2me/releases/download/v2.0.3/PTT2me-2.0.3-full-macos-arm64.dmg";
 const REPOSITORY_URL = "https://github.com/Torin2023/PTT2me";
-const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v2.0.2`;
+const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v2.0.3`;
 const GUIDE_URL = `${REPOSITORY_URL}/blob/main/README.md`;
 
 const steps = [
@@ -57,7 +57,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <p className="eyebrow">
             <span className="eyebrow-line" aria-hidden="true" />
             Локальная диктовка для macOS
-            <span className="preview-badge">Preview 2.0.2</span>
+            <span className="preview-badge">Preview 2.0.3</span>
           </p>
           <h1>
             {light ? <>Говорите,<br /><span>а не печатайте.</span></> : <>Диктуйте вместо набора<span>.</span></>}
@@ -81,7 +81,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           </p>
           <div className="hero-actions">
             <a className="button" href={DOWNLOAD_URL}>
-              Скачать PTT2me 2.0.2
+              Скачать PTT2me 2.0.3
               <span aria-hidden="true">↘</span>
             </a>
             <a className="text-link" href="#install">
@@ -184,22 +184,22 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
 
       <section className="section updates-section" id="new" aria-labelledby="new-title">
         <div className="section-heading">
-          <p className="eyebrow">Версия 2.0.2</p>
+          <p className="eyebrow">Версия 2.0.3</p>
           <h2 id="new-title">Что нового</h2>
         </div>
         <div className="update-cards">
           <article>
-            <h3>Репозиторий и сайт под рукой</h3>
+            <h3>Всё важное в одной строке</h3>
             <p>
-              Откройте меню PTT2me и выберите строку с названием и версией.
-              Из неё можно перейти на сайт или в репозиторий на GitHub.
+              Сверху видно, готова ли диктовка. Ход обновления, ошибка или
+              сообщение «Версия устарела» появляются рядом, только когда нужны.
             </p>
           </article>
           <article>
-            <h3>Справка работает без интернета</h3>
+            <h3>Проверка обновлений в подменю версии</h3>
             <p>
-              В том же подменю выберите «Справка…». В отдельном окне вы найдёте
-              подсказки по диктовке и узнаете, когда пригодится каждая настройка.
+              Нажмите строку с названием и версией PTT2me. Там находятся сайт,
+              офлайн-справка и пункт «Проверить обновления».
             </p>
           </article>
         </div>
@@ -237,7 +237,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <h2>Установите PTT2me</h2>
           <p>Для Mac с чипом Apple (M1 и новее) и macOS 13 Ventura или новее.</p>
           <a className="button" href={DOWNLOAD_URL}>
-            Скачать PTT2me 2.0.2
+            Скачать PTT2me 2.0.3
             <span aria-hidden="true">↘</span>
           </a>
         </div>
@@ -296,7 +296,10 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
         <div className="update-flow">
           <p>Если переходите с версии 1.x, выберите полную сборку: в ней уже есть всё для диктовки.</p>
           <ol>
-            <li>В меню PTT2me выберите «Проверить обновления…».</li>
+            <li>
+              В 2.0.3 откройте строку с версией и выберите «Проверить обновления».
+              В предыдущих версиях этот пункт находится в основном меню.
+            </li>
             <li>Если доступна новая версия, выберите «Скачать обновление…».</li>
             <li>
               Выберите «Открыть DMG и выйти…» и замените PTT2me в папке
@@ -305,7 +308,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           </ol>
           <p className="update-legacy">
             Если у вас версия 1.0.5, 1.1.0 или 1.1.1,{" "}
-            <a href={DOWNLOAD_URL}>скачайте 2.0.2 по прямой ссылке</a> и замените приложение
+            <a href={DOWNLOAD_URL}>скачайте 2.0.3 по прямой ссылке</a> и замените приложение
             в «Программах». Встроенное обновление в этих версиях не сработает.
           </p>
         </div>
@@ -317,7 +320,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           PTT2me
         </a>
         <div>
-          <a href={RELEASE_URL}>О версии 2.0.2</a>
+          <a href={RELEASE_URL}>О версии 2.0.3</a>
           <a href={GUIDE_URL}>Документация</a>
           <a href={REPOSITORY_URL}>Исходный код</a>
         </div>
