@@ -54,7 +54,6 @@ pub(crate) enum UpdaterMenuAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct UpdaterMenuProjection {
     information_title: String,
-    information_visible: bool,
     action_title: String,
     action_visible: bool,
     action_enabled: bool,
@@ -73,7 +72,6 @@ impl UpdaterMenuProjection {
     fn hidden() -> Self {
         Self {
             information_title: String::new(),
-            information_visible: false,
             action_title: String::new(),
             action_visible: false,
             action_enabled: false,
@@ -84,7 +82,6 @@ impl UpdaterMenuProjection {
     fn information(title: String) -> Self {
         Self {
             information_title: title,
-            information_visible: true,
             ..Self::hidden()
         }
     }
@@ -97,7 +94,6 @@ impl UpdaterMenuProjection {
     ) -> Self {
         Self {
             information_title,
-            information_visible: true,
             action_title,
             action_visible: true,
             action_enabled,
@@ -130,7 +126,7 @@ impl UpdaterMenuProjection {
             ),
             UpdaterState::Checking { .. } => Self::information("Проверка обновлений…".to_owned()),
             UpdaterState::Current => Self::information_and_action(
-                "Установлена актуальная версия".to_owned(),
+                "Версия актуальна".to_owned(),
                 CHECK_FOR_UPDATES_TITLE.to_owned(),
                 UpdaterMenuAction::CheckForUpdates,
                 true,
@@ -377,7 +373,6 @@ const fn permission_title(permission: PermissionKind) -> &'static str {
 pub enum MenuEntry {
     Status,
     Version,
-    UpdaterInfo,
     UpdaterAction,
     PermissionSettings,
     Trigger,
@@ -389,10 +384,9 @@ pub enum MenuEntry {
     Quit,
 }
 
-pub const MENU_DESCRIPTOR: [MenuEntry; 12] = [
+pub const MENU_DESCRIPTOR: [MenuEntry; 11] = [
     MenuEntry::Status,
     MenuEntry::Version,
-    MenuEntry::UpdaterInfo,
     MenuEntry::UpdaterAction,
     MenuEntry::PermissionSettings,
     MenuEntry::Trigger,
@@ -714,6 +708,22 @@ impl MenuTarget {
     }
 }
 
+#[derive(Default)]
+struct StatusLine {
+    dictation: String,
+    update: String,
+}
+
+impl StatusLine {
+    fn title(&self) -> String {
+        if self.update.is_empty() {
+            self.dictation.clone()
+        } else {
+            format!("{} · {}", self.dictation, self.update)
+        }
+    }
+}
+
 /// Owns the permanent status menu and projects application and preference state
 /// onto its retained rows without rebuilding it.
 pub struct MenuBar {
@@ -721,8 +731,8 @@ pub struct MenuBar {
     _status_item: Retained<NSStatusItem>,
     _menu: Retained<NSMenu>,
     status_row: Retained<NSMenuItem>,
+    status_line: RefCell<StatusLine>,
     status_action_row: Retained<NSMenuItem>,
-    updater_info_row: Retained<NSMenuItem>,
     updater_action_row: Retained<NSMenuItem>,
     updater_check_row: Retained<NSMenuItem>,
     current_trigger_row: Retained<NSMenuItem>,
@@ -791,7 +801,6 @@ impl MenuBar {
 
         let mut status_row = None;
         let mut status_action_row = None;
-        let mut updater_info_row = None;
         let mut updater_action_row = None;
         let mut updater_check_row = None;
         let mut current_trigger_row = None;
@@ -813,15 +822,6 @@ impl MenuBar {
                     let (version, check) = about::version_item(mtm, &target);
                     menu.addItem(&version);
                     updater_check_row = Some(check);
-                }
-                MenuEntry::UpdaterInfo => {
-                    let item = menu_item(mtm, "", None);
-                    unsafe {
-                        item.setEnabled(false);
-                        item.setHidden(true);
-                    }
-                    menu.addItem(&item);
-                    updater_info_row = Some(item);
                 }
                 MenuEntry::UpdaterAction => {
                     let item = menu_item(mtm, "", Some(sel!(performUpdaterAction:)));
@@ -994,10 +994,9 @@ impl MenuBar {
             _status_item: status_item,
             _menu: menu,
             status_row: status_row.expect("menu descriptor must contain the status row"),
+            status_line: RefCell::new(StatusLine::default()),
             status_action_row: status_action_row
                 .expect("menu descriptor must contain the status action row"),
-            updater_info_row: updater_info_row
-                .expect("menu descriptor must contain the updater information row"),
             updater_action_row: updater_action_row
                 .expect("menu descriptor must contain the updater action row"),
             updater_check_row: updater_check_row
@@ -1043,9 +1042,12 @@ impl MenuBar {
 
         let projection = MenuProjection::from_status(status);
         let status_action = StatusActionProjection::from_status(status);
+        self.status_line
+            .get_mut()
+            .dictation
+            .clone_from(&projection.title);
+        self.refresh_status_line();
         unsafe {
-            self.status_row
-                .setTitle(&NSString::from_str(&projection.title));
             self.status_action_row
                 .setTitle(&NSString::from_str(status_action.title));
             self.status_action_row.setHidden(!status_action.visible);
@@ -1065,10 +1067,13 @@ impl MenuBar {
 
     pub fn render_assignment(&mut self) {
         let _mtm = main_thread_marker();
-        unsafe {
-            self.status_row
-                .setTitle(&NSString::from_str("● Нажмите клавишу…"));
-        }
+        self.status_line.get_mut().dictation = "● Нажмите клавишу…".into();
+        self.refresh_status_line();
+    }
+
+    fn refresh_status_line(&self) {
+        let title = self.status_line.borrow().title();
+        unsafe { self.status_row.setTitle(&NSString::from_str(&title)) };
     }
 
     pub(crate) fn render_updater(
@@ -1080,11 +1085,9 @@ impl MenuBar {
         let projection = UpdaterMenuProjection::from_state(state, open_enabled, last_open_failure);
         let show_main_action = projection.shows_action_in_main_menu();
         let show_version_check = projection.shows_check_in_version_menu();
+        self.status_line.borrow_mut().update = projection.information_title;
+        self.refresh_status_line();
         unsafe {
-            self.updater_info_row
-                .setTitle(&NSString::from_str(&projection.information_title));
-            self.updater_info_row
-                .setHidden(!projection.information_visible);
             self.updater_action_row
                 .setTitle(&NSString::from_str(&projection.action_title));
             self.updater_action_row.setHidden(!show_main_action);
@@ -1446,6 +1449,28 @@ mod tests {
     }
 
     #[test]
+    fn merged_status_line_preserves_independent_dictation_and_update_statuses() {
+        let mut status = StatusLine {
+            dictation: MenuProjection::from_status(&AppStatus::Ready).title,
+            update: UpdaterMenuProjection::from_state(Some(&UpdaterState::Idle), true, None)
+                .information_title,
+        };
+        assert_eq!(status.title(), "● Готово");
+        status.update = UpdaterMenuProjection::from_state(Some(&UpdaterState::Current), true, None)
+            .information_title;
+        assert_eq!(status.title(), "● Готово · Версия актуальна");
+        status.dictation = MenuProjection::from_status(&AppStatus::Recording).title;
+        assert_eq!(status.title(), "● Запись… · Версия актуальна");
+        status.update = diagnostics::update_message(UpdateFailure::Network).into();
+        assert_eq!(
+            status.title(),
+            "● Запись… · Ошибка сети. Проверьте подключение"
+        );
+        status.update.clear();
+        assert_eq!(status.title(), "● Запись…");
+    }
+
+    #[test]
     fn unavailable_updater_is_hidden_while_idle_exposes_only_manual_check() {
         assert_eq!(
             UpdaterMenuProjection::from_state(None, true, None),
@@ -1453,7 +1478,7 @@ mod tests {
         );
 
         let idle = UpdaterMenuProjection::from_state(Some(&UpdaterState::Idle), true, None);
-        assert!(!idle.information_visible);
+        assert!(idle.information_title.is_empty());
         assert_eq!(idle.action_title, "Проверить обновления");
         assert!(idle.shows_check_in_version_menu());
         assert!(!idle.shows_action_in_main_menu());
@@ -1474,7 +1499,7 @@ mod tests {
             let projection = UpdaterMenuProjection::from_state(Some(&state), true, None);
             assert_eq!(projection.action_title, "Проверить обновления");
             assert_eq!(projection.action, Some(UpdaterMenuAction::CheckForUpdates));
-            assert!(projection.information_visible);
+            assert!(!projection.information_title.is_empty());
             assert!(projection.shows_check_in_version_menu());
             assert!(!projection.shows_action_in_main_menu());
             assert!(projection.action_enabled);
@@ -1625,7 +1650,7 @@ mod tests {
             Some(UpdateFailure::OpenDmg),
         );
         assert_eq!(current.action, Some(UpdaterMenuAction::CheckForUpdates));
-        assert_eq!(current.information_title, "Установлена актуальная версия");
+        assert_eq!(current.information_title, "Версия актуальна");
     }
 
     #[test]
@@ -1667,11 +1692,7 @@ mod tests {
                     false,
                     Some(UpdateFailure::OpenDmg),
                 );
-                assert!(
-                    projection.information_visible
-                        && projection.action_visible
-                        && projection.action_enabled
-                );
+                assert!(projection.action_visible && projection.action_enabled);
                 assert_eq!(projection.action, Some(UpdaterMenuAction::RetryUpdate));
                 assert_eq!(projection.action_title, title);
                 assert!(!projection.information_title.is_empty());
@@ -1822,7 +1843,6 @@ mod tests {
             [
                 MenuEntry::Status,
                 MenuEntry::Version,
-                MenuEntry::UpdaterInfo,
                 MenuEntry::UpdaterAction,
                 MenuEntry::PermissionSettings,
                 MenuEntry::Trigger,
