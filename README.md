@@ -109,7 +109,7 @@ The menu contains the trigger controls:
 
 ```text
 ● Готово
-PTT2me 2.0.2
+PTT2me 2.0.3
   Сайт PTT2me
   Справка…
   Проверить обновления
