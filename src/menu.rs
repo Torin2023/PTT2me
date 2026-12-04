@@ -120,25 +120,24 @@ impl UpdaterMenuProjection {
             return Self::hidden();
         };
         match state {
-            UpdaterState::Idle => Self::action(
+            UpdaterState::Idle | UpdaterState::Current => Self::action(
                 CHECK_FOR_UPDATES_TITLE.to_owned(),
                 UpdaterMenuAction::CheckForUpdates,
             ),
             UpdaterState::Checking { .. } => Self::information("Проверка обновлений…".to_owned()),
-            UpdaterState::Current => Self::information_and_action(
-                "Версия актуальна".to_owned(),
-                CHECK_FOR_UPDATES_TITLE.to_owned(),
-                UpdaterMenuAction::CheckForUpdates,
-                true,
-            ),
             UpdaterState::Available { release, artifact }
             | UpdaterState::DivergedLocal { release, artifact } => {
                 let kind = match artifact.kind {
                     ArtifactKind::Update => "без модели",
                     ArtifactKind::Full => "полная версия",
                 };
+                let prefix = if matches!(state, UpdaterState::Available { .. }) {
+                    "Версия устарела: доступно обновление"
+                } else {
+                    "Доступно обновление"
+                };
                 Self::information_and_action(
-                    format!("Доступно обновление {} ({kind})", release.version),
+                    format!("{prefix} {} ({kind})", release.version),
                     format!("Скачать обновление {}…", release.version),
                     UpdaterMenuAction::DownloadUpdate,
                     true,
@@ -156,11 +155,19 @@ impl UpdaterMenuProjection {
             UpdaterState::Incompatible {
                 release,
                 required_macos,
+                outdated,
             } => Self::information_and_action(
-                format!(
-                    "Обновление {} требует macOS {}",
-                    release.version, required_macos
-                ),
+                if *outdated {
+                    format!(
+                        "Версия устарела: обновление {} требует macOS {required_macos}",
+                        release.version
+                    )
+                } else {
+                    format!(
+                        "Обновление {} требует macOS {required_macos}",
+                        release.version
+                    )
+                },
                 CHECK_FOR_UPDATES_TITLE.to_owned(),
                 UpdaterMenuAction::CheckForUpdates,
                 true,
@@ -1458,9 +1465,23 @@ mod tests {
         assert_eq!(status.title(), "● Готово");
         status.update = UpdaterMenuProjection::from_state(Some(&UpdaterState::Current), true, None)
             .information_title;
-        assert_eq!(status.title(), "● Готово · Версия актуальна");
+        assert_eq!(status.title(), "● Готово");
+        let release = updater_release();
+        status.update = UpdaterMenuProjection::from_state(
+            Some(&UpdaterState::Available {
+                artifact: selected(ArtifactKind::Update, &release),
+                release,
+            }),
+            true,
+            None,
+        )
+        .information_title;
+        assert_eq!(
+            status.title(),
+            "● Готово · Версия устарела: доступно обновление 1.0.6 (без модели)"
+        );
         status.dictation = MenuProjection::from_status(&AppStatus::Recording).title;
-        assert_eq!(status.title(), "● Запись… · Версия актуальна");
+        assert!(status.title().starts_with("● Запись… · Версия устарела:"));
         status.update = diagnostics::update_message(UpdateFailure::Network).into();
         assert_eq!(
             status.title(),
@@ -1494,12 +1515,16 @@ mod tests {
             UpdaterState::Incompatible {
                 release: updater_release(),
                 required_macos: MacOsVersion::parse("99.0").unwrap(),
+                outdated: true,
             },
         ] {
             let projection = UpdaterMenuProjection::from_state(Some(&state), true, None);
             assert_eq!(projection.action_title, "Проверить обновления");
             assert_eq!(projection.action, Some(UpdaterMenuAction::CheckForUpdates));
-            assert!(!projection.information_title.is_empty());
+            assert_eq!(
+                projection.information_title.is_empty(),
+                matches!(&state, UpdaterState::Current)
+            );
             assert!(projection.shows_check_in_version_menu());
             assert!(!projection.shows_action_in_main_menu());
             assert!(projection.action_enabled);
@@ -1512,11 +1537,11 @@ mod tests {
         for (kind, expected) in [
             (
                 ArtifactKind::Update,
-                "Доступно обновление 1.0.6 (без модели)",
+                "Версия устарела: доступно обновление 1.0.6 (без модели)",
             ),
             (
                 ArtifactKind::Full,
-                "Доступно обновление 1.0.6 (полная версия)",
+                "Версия устарела: доступно обновление 1.0.6 (полная версия)",
             ),
         ] {
             let projection = UpdaterMenuProjection::from_state(
@@ -1532,6 +1557,36 @@ mod tests {
             assert_eq!(projection.action, Some(UpdaterMenuAction::DownloadUpdate));
             assert!(projection.shows_action_in_main_menu());
             assert!(!projection.shows_check_in_version_menu());
+        }
+
+        let diverged = UpdaterMenuProjection::from_state(
+            Some(&UpdaterState::DivergedLocal {
+                release: release.clone(),
+                artifact: selected(ArtifactKind::Update, &release),
+            }),
+            true,
+            None,
+        );
+        assert_eq!(
+            diverged.information_title,
+            "Доступно обновление 1.0.6 (без модели)"
+        );
+        assert_eq!(diverged.action, Some(UpdaterMenuAction::DownloadUpdate));
+        for (outdated, expected) in [
+            (true, "Версия устарела: обновление 1.0.6 требует macOS 99.0"),
+            (false, "Обновление 1.0.6 требует macOS 99.0"),
+        ] {
+            let incompatible = UpdaterMenuProjection::from_state(
+                Some(&UpdaterState::Incompatible {
+                    release: release.clone(),
+                    required_macos: MacOsVersion::parse("99.0").unwrap(),
+                    outdated,
+                }),
+                true,
+                None,
+            );
+            assert_eq!(incompatible.information_title, expected);
+            assert!(incompatible.shows_check_in_version_menu());
         }
 
         let repair = UpdaterMenuProjection::from_state(
@@ -1650,7 +1705,7 @@ mod tests {
             Some(UpdateFailure::OpenDmg),
         );
         assert_eq!(current.action, Some(UpdaterMenuAction::CheckForUpdates));
-        assert_eq!(current.information_title, "Версия актуальна");
+        assert!(current.information_title.is_empty());
     }
 
     #[test]

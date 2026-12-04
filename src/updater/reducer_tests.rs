@@ -706,7 +706,7 @@ fn current_diverged_repair_incompatible_and_unpublished_states_are_distinct() {
     );
     assert!(matches!(
         incompatible.state(),
-        UpdaterState::Incompatible { required_macos, .. }
+        UpdaterState::Incompatible { required_macos, outdated: true, .. }
             if required_macos.to_string() == "14.0"
     ));
 

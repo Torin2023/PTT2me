@@ -108,7 +108,7 @@ dictation.
 The menu contains the trigger controls:
 
 ```text
-● Готово · Версия актуальна   (example after an update check)
+● Готово
 PTT2me 2.0.2
   Репозиторий на GitHub
   Сайт PTT2me
@@ -137,7 +137,9 @@ PTT2me 2.0.2
 
 The updater action changes when a signed release is available or downloaded.
 
-The first row combines dictation status and any available updater status.
+The first row combines dictation status with relevant updater notices.
+If a newer release is available it shows `Версия устарела`; the current
+version does not add a notice.
 The version row opens project links, manual update check, and a built-in
 Russian help window that works offline. While a permission is missing,
 `Открыть настройки…` opens its exact Privacy & Security pane and can be used
