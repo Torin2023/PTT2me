@@ -14,7 +14,7 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 - Apple Silicon (`arm64`) Mac
 - macOS 13 Ventura or newer
 
-The current published version is Preview 2.0.2 with GigaAM v4. The signed
+The current published version is Preview 2.0.3 with GigaAM v4. The signed
 update channel offers the Full package when your current installation has
 only the v3 model.
 
@@ -168,19 +168,18 @@ CPU use for lower measured recognizer latency on the tested Mac; see
 
 ## Published release
 
-The current public download is the Preview 2.0.2 Full DMG:
-[PTT2me-2.0.2-full-macos-arm64.dmg](https://github.com/Torin2023/PTT2me/releases/download/v2.0.2/PTT2me-2.0.2-full-macos-arm64.dmg)
-(184,286,983 bytes, SHA-256 `ba97d702027fb115ca5a18d9318302c5305cd55e7b4875439c54e49c393c304f`).
-See the [v2.0.2 release page](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.2)
-for the model-free Update DMG (11,380,907 bytes), signed manifest
-and checksum files.
+The current public download is the Preview 2.0.3 Full DMG:
+[PTT2me-2.0.3-full-macos-arm64.dmg](https://github.com/Torin2023/PTT2me/releases/download/v2.0.3/PTT2me-2.0.3-full-macos-arm64.dmg)
+(184,213,016 bytes, SHA-256 `1cbe2c759a8bbd2b395d063d87713adce1cc75a2b8ab505ddbec7d4d57f6b188`).
+See the [v2.0.3 release page](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.3)
+for the model-free Update DMG (11,381,264 bytes), signed manifest and checksum files.
 
-PTT2me 2.0.2 adds links to the project and an offline help window to the
-version submenu. It keeps the same offline Russian–English GigaAM v4 RNN-T
-model and clipboard restoration settings. The first transition from v3
-still uses Full.
+PTT2me 2.0.3 combines dictation status with update information when needed.
+The version submenu contains the website, offline help and manual update check.
+The fixed GigaAM v4 model and clipboard restoration settings are unchanged.
+The first transition from v3 still uses Full.
 
-Source `38e79b792098b54624c873140d6f2cf51774619b` (build `202612020812`) passed the automated release
+Source `c6d6c314f3d39c5aaa48d48cd2be16048caa65b1` (build `202612040651`) passed the automated release
 process, including model smoke and independent verification of the signed
 record and both DMGs. The app is ad-hoc signed, without Developer ID or
 notarization.
@@ -271,7 +270,7 @@ use Full only. Update is selected only inside an already installed PTT2me.
 The release coordinator requires an explicit stable version, 12-digit UTC
 build, exact clean `HEAD`, model source, committed model manifest, publication
 timestamp, and matching key pair. The private signing key must remain outside
-Git. The currently published package version is 2.0.2.
+Git. The currently published package version is 2.0.3.
 
 ### Reproducible release gates
 
@@ -339,11 +338,11 @@ execution requires a macOS GUI session with Accessibility and event-posting
 access. Executing it is an optional, separately scoped diagnostic, not a release
 gate. Build-only does not prove successful insertion into real applications.
 
-## Updating (PTT2me 2.0.2)
+## Updating (PTT2me 2.0.3)
 
 Preview 1.0.5 cannot discover this release. Versions 1.1.0 and 1.1.1 can check
 the signed stable channel, but their updater cannot download the build that
-contains its fix. Replace any of these versions once with the published 2.0.2
+contains its fix. Replace any of these versions once with the published 2.0.3
 Full DMG. Starting with 1.1.2, PTT2me can download subsequent signed updates
 through the flow described below.
 
