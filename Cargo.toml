@@ -79,3 +79,8 @@ required-features = ["test-support"]
 name = "native_dictation_input"
 path = "tests/native_dictation_input.rs"
 required-features = ["test-support"]
+
+[[example]]
+name = "runtime_gui_fixture"
+path = "examples/runtime_gui_fixture.rs"
+required-features = ["test-support"]
