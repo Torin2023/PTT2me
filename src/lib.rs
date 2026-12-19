@@ -47,3 +47,54 @@ pub mod asr_test_support {
         AsrOperation, AsrTask, AsrTaskError, MODEL_LOAD_TIMEOUT, TRANSCRIPTION_TIMEOUT,
     };
 }
+
+/// Locked, non-GUI recording input for integration fixtures.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod audio_test_support {
+    use std::time::{Duration, Instant};
+
+    use crate::audio::AudioRecorder;
+    use crate::audio_task::AudioPreparationTask;
+    use crate::constants::MAX_CAPTURE_MS;
+    use crate::event_wake::EventNotifier;
+
+    pub fn capture_and_prepare(
+        frames: Vec<f32>,
+        rate: u32,
+        channels: u16,
+    ) -> Result<Vec<f32>, &'static str> {
+        if !matches!(rate, 16_000 | 44_100 | 48_000 | 96_000)
+            || !(1..=2).contains(&channels)
+            || frames.is_empty()
+            || !frames.len().is_multiple_of(usize::from(channels))
+            || frames.len()
+                > rate as usize * usize::from(channels) * (MAX_CAPTURE_MS as usize / 1000)
+            || frames.iter().any(|frame| !frame.is_finite())
+        {
+            return Err("invalid fixture frames");
+        }
+
+        let mut recorder = AudioRecorder::with_test_frames(frames, rate, channels);
+        recorder
+            .start()
+            .map_err(|_| "fixture capture start failed")?;
+        let capture = recorder
+            .finish()
+            .map_err(|_| "fixture capture finish failed")?;
+        let mut task = AudioPreparationTask::spawn_notified(EventNotifier::default());
+        task.submit(1, capture)
+            .map_err(|_| "audio preparation submit failed")?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Some(Some(prepared)) = task.poll_one() {
+                return prepared
+                    .result
+                    .map_err(|_| "audio preparation failed")?
+                    .ok_or("fixture capture prepared no audio");
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        Err("audio preparation timed out")
+    }
+}

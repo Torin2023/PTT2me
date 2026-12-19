@@ -87,13 +87,13 @@ pub struct AudioRecorder {
     active_generation: Option<u64>,
     callback_failures: Arc<CallbackFailures>,
     overflowed: Arc<AtomicBool>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     test_input: Option<TestInput>,
     #[cfg(test)]
     test_capacity: Option<usize>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct TestInput {
     frames: Vec<f32>,
     sample_rate: u32,
@@ -110,7 +110,7 @@ impl AudioRecorder {
             active_generation: None,
             callback_failures: Arc::new(CallbackFailures::default()),
             overflowed: Arc::new(AtomicBool::new(false)),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             test_input: None,
             #[cfg(test)]
             test_capacity: None,
@@ -125,11 +125,11 @@ impl AudioRecorder {
         self.active_generation = Some(generation);
         self.overflowed.store(false, Ordering::Release);
 
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(input) = &self.test_input {
-            let capacity = self
-                .test_capacity
-                .unwrap_or_else(|| capture_capacity(input.sample_rate));
+            let capacity = capture_capacity(input.sample_rate);
+            #[cfg(test)]
+            let capacity = self.test_capacity.unwrap_or(capacity);
             let (mut producer, consumer) = capture_buffer(capacity);
             append_frames(
                 &mut producer,
@@ -240,8 +240,8 @@ impl AudioRecorder {
         self.overflowed.store(false, Ordering::Release);
     }
 
-    #[cfg(test)]
-    fn with_test_frames(frames: Vec<f32>, sample_rate: u32, channels: u16) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn with_test_frames(frames: Vec<f32>, sample_rate: u32, channels: u16) -> Self {
         Self {
             test_input: Some(TestInput {
                 frames,
