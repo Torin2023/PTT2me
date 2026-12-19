@@ -1,7 +1,7 @@
 use sha2::{digest::Output, Sha256};
 
 /// Render the library's binary digest in the existing lowercase manifest format.
-pub(crate) fn sha256_hex(digest: Output<Sha256>) -> String {
+pub fn sha256_hex(digest: Output<Sha256>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(64);
     for &byte in digest.as_slice() {

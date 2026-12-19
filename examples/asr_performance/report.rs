@@ -4,6 +4,7 @@ use std::os::fd::{FromRawFd, OwnedFd};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ptt2me::digest_format::sha256_hex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -231,7 +232,7 @@ fn executable_identity() -> Result<ExecutableIdentityReport, String> {
         return Err("current executable changed while hashing".to_owned());
     }
     Ok(ExecutableIdentityReport {
-        sha256: format!("{:x}", digest.finalize()),
+        sha256: sha256_hex(digest.finalize()),
         size_bytes,
         scope: "SHA-256 and byte length of the executable opened by this benchmark process",
     })
