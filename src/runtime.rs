@@ -70,8 +70,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use core_foundation::runloop::CFRunLoop;
+use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
-use objc2_foundation::MainThreadMarker;
 
 use crate::asr::{spawn_asr_worker, AsrCommand, AsrEvent};
 use crate::asr_preferences::{AsrPreferenceController, SystemAsrPreferenceStore};

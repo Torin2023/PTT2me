@@ -1,4 +1,4 @@
-use objc2_foundation::MainThreadMarker;
+use objc2::MainThreadMarker;
 
 fn main() {
     assert!(

@@ -22,7 +22,8 @@ static AX_PROBE_BUSY: AtomicBool = AtomicBool::new(false);
 /// Only the worker deadline is returned, for nonblocking runtime contention.
 /// The deadline includes thread scheduling and is never a readiness result.
 pub(crate) fn prepare_focused_application() -> Option<Instant> {
-    let pid = unsafe { NSWorkspace::sharedWorkspace().frontmostApplication() }
+    let pid = NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
         .map(|application| unsafe { objc2::msg_send![&*application, processIdentifier] });
     dispatch_preparation(pid, request_preparation).flatten()
 }

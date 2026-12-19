@@ -144,11 +144,11 @@ impl SystemPermissionProbe {
 /// Opens the System Settings pane for one of PTT2me's required permissions.
 pub fn open_settings(permission: PermissionKind) -> bool {
     let url_string = NSString::from_str(settings_url(permission));
-    let Some(url) = (unsafe { NSURL::URLWithString(&url_string) }) else {
+    let Some(url) = NSURL::URLWithString(&url_string) else {
         return false;
     };
 
-    unsafe { NSWorkspace::sharedWorkspace().openURL(&url) }
+    NSWorkspace::sharedWorkspace().openURL(&url)
 }
 
 /// Primes macOS's microphone consent by briefly opening the default input.
@@ -174,16 +174,16 @@ pub fn prime_microphone_and_exit() -> i32 {
 
     let stream = match sample_format {
         cpal::SampleFormat::F32 => {
-            device.build_input_stream(&config, |_: &[f32], _| {}, error_callback, None)
+            device.build_input_stream(config, |_: &[f32], _| {}, error_callback, None)
         }
         cpal::SampleFormat::I16 => {
-            device.build_input_stream(&config, |_: &[i16], _| {}, error_callback, None)
+            device.build_input_stream(config, |_: &[i16], _| {}, error_callback, None)
         }
         cpal::SampleFormat::U16 => {
-            device.build_input_stream(&config, |_: &[u16], _| {}, error_callback, None)
+            device.build_input_stream(config, |_: &[u16], _| {}, error_callback, None)
         }
         cpal::SampleFormat::F64 => {
-            device.build_input_stream(&config, |_: &[f64], _| {}, error_callback, None)
+            device.build_input_stream(config, |_: &[f64], _| {}, error_callback, None)
         }
         _ => return 1,
     };
@@ -222,7 +222,7 @@ pub const fn settings_url(permission: PermissionKind) -> &'static str {
 }
 
 fn microphone_authorization_status() -> isize {
-    let Some(device_class) = AnyClass::get("AVCaptureDevice") else {
+    let Some(device_class) = AnyClass::get(c"AVCaptureDevice") else {
         return -1;
     };
 
@@ -232,7 +232,7 @@ fn microphone_authorization_status() -> isize {
 /// Starts AVFoundation's asynchronous, one-shot microphone authorization
 /// prompt. The callback owns `completion` until macOS invokes the copied block.
 pub fn request_microphone_access(completion: impl Fn() + Send + Sync + 'static) -> bool {
-    let Some(device_class) = AnyClass::get("AVCaptureDevice") else {
+    let Some(device_class) = AnyClass::get(c"AVCaptureDevice") else {
         return false;
     };
     let completion: RcBlock<dyn Fn(Bool)> = RcBlock::new(move |_granted: Bool| completion());

@@ -156,7 +156,7 @@ impl Runtime {
             }
             let mtm = unsafe { MainThreadMarker::new_unchecked() };
             let application = NSApplication::sharedApplication(mtm);
-            unsafe { application.terminate(None) };
+            application.terminate(None);
         }
     }
 

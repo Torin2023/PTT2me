@@ -217,13 +217,15 @@ pub struct SystemPermissionMigrationStore {
 impl SystemPermissionMigrationStore {
     pub fn standard() -> Self {
         Self {
-            defaults: unsafe { NSUserDefaults::standardUserDefaults() },
+            defaults: NSUserDefaults::standardUserDefaults(),
         }
     }
 
     fn string_for_key(&self, key: &str) -> Option<String> {
         let key = NSString::from_str(key);
-        unsafe { self.defaults.stringForKey(&key) }.map(|value| value.to_string())
+        self.defaults
+            .stringForKey(&key)
+            .map(|value| value.to_string())
     }
 
     fn set_string_for_key(&mut self, key: &str, value: &str) -> Result<(), MarkerStoreError> {

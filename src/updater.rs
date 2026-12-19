@@ -1973,7 +1973,7 @@ impl DmgOpener for MacOsWorkspaceOpener {
                 let Ok(url) = file_url_for_path(path) else {
                     return false;
                 };
-                unsafe { NSWorkspace::sharedWorkspace().openURL(&url) }
+                NSWorkspace::sharedWorkspace().openURL(&url)
             },
         )
     }

@@ -1,10 +1,11 @@
 use super::{menu_item, MenuTarget, CHECK_FOR_UPDATES_TITLE};
+use objc2::MainThreadMarker;
 use objc2::{rc::Retained, sel};
 use objc2_app_kit::{
     NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSFont, NSMenu, NSMenuItem,
     NSScrollView, NSTextView, NSWindow, NSWindowStyleMask, NSWorkspace,
 };
-use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, NSURL};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSURL};
 use std::cell::RefCell;
 
 pub(super) const WEBSITE_URL: &str = "https://torin2023.github.io/PTT2me/";
@@ -16,8 +17,8 @@ pub(super) fn version_item(
 ) -> (Retained<NSMenuItem>, Retained<NSMenuItem>) {
     let title = concat!("PTT2me ", env!("CARGO_PKG_VERSION"));
     let parent = menu_item(mtm, title, None);
-    let submenu = unsafe { NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title)) };
-    unsafe { submenu.setAutoenablesItems(false) };
+    let submenu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title));
+    submenu.setAutoenablesItems(false);
     for (title, action) in [
         ("Сайт PTT2me", sel!(openProjectWebsite:)),
         ("Справка…", sel!(showProjectHelp:)),
@@ -42,15 +43,15 @@ pub(super) fn version_item(
     }
     submenu.addItem(&check);
     parent.setSubmenu(Some(&submenu));
-    unsafe { parent.setEnabled(true) };
+    parent.setEnabled(true);
     (parent, check)
 }
 
 pub(super) fn open_link(address: &'static str) {
-    let Some(url) = (unsafe { NSURL::URLWithString(&NSString::from_str(address)) }) else {
+    let Some(url) = NSURL::URLWithString(&NSString::from_str(address)) else {
         return;
     };
-    if !unsafe { NSWorkspace::sharedWorkspace().openURL(&url) } {
+    if !NSWorkspace::sharedWorkspace().openURL(&url) {
         tracing::warn!(address, "could not open PTT2me project link");
     }
 }
@@ -77,7 +78,7 @@ fn build_help(mtm: MainThreadMarker) -> Retained<NSWindow> {
             mtm.alloc(),
             frame,
             NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable,
-            NSBackingStoreType::NSBackingStoreBuffered,
+            NSBackingStoreType::Buffered,
             false,
         );
         window.setReleasedWhenClosed(false);
@@ -88,8 +89,8 @@ fn build_help(mtm: MainThreadMarker) -> Retained<NSWindow> {
         scroll.setHasVerticalScroller(true);
         scroll.setAutohidesScrollers(true);
         scroll.setAutoresizingMask(
-            NSAutoresizingMaskOptions::NSViewWidthSizable
-                | NSAutoresizingMaskOptions::NSViewHeightSizable,
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
 
         let text_frame = NSRect::new(NSPoint::new(0.0, 0.0), scroll.contentSize());
@@ -98,7 +99,7 @@ fn build_help(mtm: MainThreadMarker) -> Retained<NSWindow> {
         text.setSelectable(true);
         text.setHorizontallyResizable(false);
         text.setVerticallyResizable(true);
-        text.setAutoresizingMask(NSAutoresizingMaskOptions::NSViewWidthSizable);
+        text.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
         text.setTextContainerInset(NSSize::new(20.0, 18.0));
         if let Some(container) = text.textContainer() {
             container.setWidthTracksTextView(true);

@@ -381,7 +381,7 @@ impl SystemUpdateScheduleStore {
 
     pub fn standard() -> Self {
         Self {
-            defaults: unsafe { NSUserDefaults::standardUserDefaults() },
+            defaults: NSUserDefaults::standardUserDefaults(),
         }
     }
 }
@@ -395,22 +395,18 @@ impl Default for SystemUpdateScheduleStore {
 impl RawUpdateScheduleStore for SystemUpdateScheduleStore {
     fn last_network_check_attempt(&self) -> Option<u64> {
         let key = NSString::from_str(Self::LAST_ATTEMPT_KEY);
-        unsafe {
-            self.defaults.objectForKey(&key)?;
-            u64::try_from(self.defaults.integerForKey(&key)).ok()
-        }
+        self.defaults.objectForKey(&key)?;
+        u64::try_from(self.defaults.integerForKey(&key)).ok()
     }
 
     fn set_last_network_check_attempt(&mut self, value: u64) -> Result<(), UpdateScheduleError> {
         let key = NSString::from_str(Self::LAST_ATTEMPT_KEY);
         let value = isize::try_from(value).map_err(|_| UpdateScheduleError::ValueOutOfRange)?;
-        unsafe {
-            self.defaults.setInteger_forKey(value, &key);
-            self.defaults
-                .synchronize()
-                .then_some(())
-                .ok_or(UpdateScheduleError::WriteFailed)
-        }
+        self.defaults.setInteger_forKey(value, &key);
+        self.defaults
+            .synchronize()
+            .then_some(())
+            .ok_or(UpdateScheduleError::WriteFailed)
     }
 }
 
@@ -420,7 +416,7 @@ impl SystemPreferenceStore {
 
     pub fn new() -> Self {
         Self {
-            defaults: unsafe { NSUserDefaults::standardUserDefaults() },
+            defaults: NSUserDefaults::standardUserDefaults(),
         }
     }
 }
@@ -434,15 +430,15 @@ impl Default for SystemPreferenceStore {
 impl RawPreferenceStore for SystemPreferenceStore {
     fn trigger_value(&self) -> Option<String> {
         let key = NSString::from_str(Self::TRIGGER_KEY);
-        unsafe { self.defaults.stringForKey(&key) }.map(|value| value.to_string())
+        self.defaults
+            .stringForKey(&key)
+            .map(|value| value.to_string())
     }
 
     fn threshold_value(&self) -> Option<u64> {
         let key = NSString::from_str(Self::THRESHOLD_KEY);
-        unsafe {
-            self.defaults.objectForKey(&key)?;
-            u64::try_from(self.defaults.integerForKey(&key)).ok()
-        }
+        self.defaults.objectForKey(&key)?;
+        u64::try_from(self.defaults.integerForKey(&key)).ok()
     }
 
     fn set_trigger_value(&mut self, value: &str) -> Result<(), PreferenceError> {
@@ -460,12 +456,10 @@ impl RawPreferenceStore for SystemPreferenceStore {
     fn set_threshold_value(&mut self, value: u64) -> Result<(), PreferenceError> {
         let key = NSString::from_str(Self::THRESHOLD_KEY);
         let value = isize::try_from(value).map_err(|_| PreferenceError::ValueOutOfRange)?;
-        unsafe {
-            self.defaults.setInteger_forKey(value, &key);
-            self.defaults
-                .synchronize()
-                .then_some(())
-                .ok_or(PreferenceError::WriteFailed)
-        }
+        self.defaults.setInteger_forKey(value, &key);
+        self.defaults
+            .synchronize()
+            .then_some(())
+            .ok_or(PreferenceError::WriteFailed)
     }
 }

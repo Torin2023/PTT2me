@@ -5,7 +5,7 @@ use core_graphics::{
     event::{CGEvent, CGEventFlags, CGEventTapLocation},
     event_source::{CGEventSource, CGEventSourceStateID},
 };
-use objc2::{rc::Retained, runtime::ProtocolObject};
+use objc2::{rc::Retained, runtime::ProtocolObject, Message};
 use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting};
 use objc2_foundation::{NSArray, NSData, NSString};
 
@@ -347,7 +347,7 @@ trait SnapshotReader {
         type_name: &Self::TypeName,
     ) -> Result<Self::Data, InsertError>;
     fn data_len(&self, data: &Self::Data) -> usize;
-    fn copy_data(&mut self, data: Self::Data) -> Result<Vec<u8>, InsertError>;
+    fn copy_data(&mut self, data: Self::Data, len: usize) -> Result<Vec<u8>, InsertError>;
 }
 
 fn capture_snapshot<R: SnapshotReader, C: SnapshotClock>(
@@ -389,7 +389,7 @@ fn capture_snapshot<R: SnapshotReader, C: SnapshotClock>(
             let data_len = reader.data_len(&data);
             budget.check_deadline(clock)?;
             budget.admit_payload(data_len)?;
-            let copied = reader.copy_data(data)?;
+            let copied = reader.copy_data(data, data_len)?;
             budget.check_deadline(clock)?;
             if copied.len() != data_len {
                 return Err(InsertError::PasteboardSnapshot);
@@ -440,11 +440,8 @@ impl SnapshotReader for NativeSnapshotReader {
     }
 
     fn representation_count(&mut self, item: usize) -> Result<usize, InsertError> {
-        let item = self
-            .items
-            .get(item)
-            .ok_or(InsertError::PasteboardSnapshot)?;
-        Ok(unsafe { item.types() }.len())
+        let item = snapshot_item(&self.items, item)?;
+        Ok(item.types().len())
     }
 
     fn type_name(
@@ -452,16 +449,9 @@ impl SnapshotReader for NativeSnapshotReader {
         item_index: usize,
         representation: usize,
     ) -> Result<Self::TypeName, InsertError> {
-        let item = self
-            .items
-            .get(item_index)
-            .ok_or(InsertError::PasteboardSnapshot)?;
-        let types = unsafe { item.types() };
-        let type_name = types
-            .get(representation)
-            .ok_or(InsertError::PasteboardSnapshot)?;
-        let value = unsafe { Retained::retain(type_name as *const NSString as *mut NSString) }
-            .ok_or(InsertError::PasteboardSnapshot)?;
+        let item = snapshot_item(&self.items, item_index)?;
+        let types = item.types();
+        let value = snapshot_item(&types, representation)?;
         Ok(NativeTypeName {
             item: item_index,
             value,
@@ -480,26 +470,38 @@ impl SnapshotReader for NativeSnapshotReader {
         &mut self,
         type_name: &Self::TypeName,
     ) -> Result<Self::Data, InsertError> {
-        let item = self
-            .items
-            .get(type_name.item)
-            .ok_or(InsertError::PasteboardSnapshot)?;
-        unsafe { item.dataForType(&type_name.value) }.ok_or(InsertError::PasteboardSnapshot)
+        let item = snapshot_item(&self.items, type_name.item)?;
+        item.dataForType(&type_name.value)
+            .ok_or(InsertError::PasteboardSnapshot)
     }
 
     fn data_len(&self, data: &Self::Data) -> usize {
         data.len()
     }
 
-    fn copy_data(&mut self, data: Self::Data) -> Result<Vec<u8>, InsertError> {
-        let bytes = data.bytes();
+    fn copy_data(&mut self, data: Self::Data, len: usize) -> Result<Vec<u8>, InsertError> {
+        // Copy at most the length that was already admitted to the snapshot budget.
+        if data.len() != len {
+            return Err(InsertError::PasteboardSnapshot);
+        }
         let mut copied = Vec::new();
         copied
-            .try_reserve_exact(bytes.len())
+            .try_reserve_exact(len)
             .map_err(|_| InsertError::PasteboardSnapshot)?;
-        copied.extend_from_slice(bytes);
+        copied.resize(len, 0);
+        if let Some(first) = copied.first_mut() {
+            // SAFETY: The destination starts at the first byte of the vector
+            // and remains writable for exactly len bytes during this call.
+            unsafe { data.getBytes_length(std::ptr::NonNull::from(first).cast(), len) };
+        }
         Ok(copied)
     }
+}
+
+fn snapshot_item<T: Message>(items: &NSArray<T>, index: usize) -> Result<Retained<T>, InsertError> {
+    (index < items.len())
+        .then(|| items.objectAtIndex(index))
+        .ok_or(InsertError::PasteboardSnapshot)
 }
 
 fn pasteboard_items_or_error<T>(items: Option<T>) -> Result<T, InsertError> {
@@ -514,7 +516,7 @@ impl SystemPasteboard {
 
 impl PasteboardAccess for SystemPasteboard {
     fn change_count(&self) -> isize {
-        unsafe { self.pasteboard.changeCount() }
+        self.pasteboard.changeCount()
     }
 
     fn snapshot(&mut self) -> Result<SnapshotCapture, InsertError> {
@@ -523,7 +525,7 @@ impl PasteboardAccess for SystemPasteboard {
         let budget = SnapshotBudget::new(limits);
         let change_count = self.change_count();
         budget.check_deadline(&clock)?;
-        let items = pasteboard_items_or_error(unsafe { self.pasteboard.pasteboardItems() })?;
+        let items = pasteboard_items_or_error(self.pasteboard.pasteboardItems())?;
         let snapshot = capture_snapshot(&mut NativeSnapshotReader { items }, limits, &clock)?;
         let observed_change_count = self.change_count();
         finish_snapshot_capture(
@@ -570,16 +572,14 @@ impl PasteboardAccess for SystemPasteboard {
         expected_change_count: isize,
     ) -> Result<(), InsertError> {
         let objects = reconstruct_items(snapshot)?;
-        unsafe {
-            if self.pasteboard.changeCount() != expected_change_count {
-                return Ok(());
-            }
-            self.pasteboard.clearContents();
-            if snapshot.items.is_empty() || self.pasteboard.writeObjects(&objects) {
-                Ok(())
-            } else {
-                Err(InsertError::PasteboardRestore)
-            }
+        if self.pasteboard.changeCount() != expected_change_count {
+            return Ok(());
+        }
+        self.pasteboard.clearContents();
+        if snapshot.items.is_empty() || self.pasteboard.writeObjects(&objects) {
+            Ok(())
+        } else {
+            Err(InsertError::PasteboardRestore)
         }
     }
 }
@@ -609,7 +609,7 @@ pub(crate) struct PendingInsertion {
 
 impl PendingInsertion {
     pub(crate) fn begin(text: &str) -> Result<Self, InsertError> {
-        let pasteboard = unsafe { NSPasteboard::generalPasteboard() };
+        let pasteboard = NSPasteboard::generalPasteboard();
         InsertionTransaction::begin_with(
             text,
             SystemPasteboard::new(pasteboard),
@@ -717,17 +717,17 @@ fn reconstruct_items(
 ) -> Result<Retained<NSArray<ProtocolObject<dyn NSPasteboardWriting>>>, InsertError> {
     let mut objects = Vec::with_capacity(snapshot.items.len());
     for saved_item in &snapshot.items {
-        let item = unsafe { NSPasteboardItem::new() };
+        let item = NSPasteboardItem::new();
         for saved in &saved_item.representations {
             let pasteboard_type = NSString::from_str(&saved.type_name);
             let data = NSData::with_bytes(&saved.data);
-            if !unsafe { item.setData_forType(&data, &pasteboard_type) } {
+            if !item.setData_forType(&data, &pasteboard_type) {
                 return Err(InsertError::PasteboardRestore);
             }
         }
         objects.push(ProtocolObject::from_retained(item));
     }
-    Ok(NSArray::from_vec(objects))
+    Ok(NSArray::from_retained_slice(&objects))
 }
 
 fn post_command_v(source: CGEventSource) -> Result<(), InsertError> {
@@ -753,7 +753,7 @@ fn post_command_v_up(source: CGEventSource) -> Result<(), InsertError> {
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn run_pasteboard_main_thread_tests() -> Result<(), InsertError> {
-    let pasteboard = unsafe { NSPasteboard::pasteboardWithUniqueName() };
+    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
     let expected = PasteboardSnapshot {
         items: vec![
             PasteboardItemSnapshot {
@@ -799,8 +799,8 @@ pub fn run_pasteboard_main_thread_tests() -> Result<(), InsertError> {
     system.restore(&captured, temporary.change_count)?;
     assert_eq!(system.snapshot()?.snapshot, captured);
 
-    let empty_pasteboard = unsafe { NSPasteboard::pasteboardWithUniqueName() };
-    unsafe { empty_pasteboard.clearContents() };
+    let empty_pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    empty_pasteboard.clearContents();
     let mut empty_system = SystemPasteboard::new(empty_pasteboard);
     let empty_snapshot = empty_system.snapshot()?.snapshot;
     let temporary = empty_system
@@ -812,7 +812,7 @@ pub fn run_pasteboard_main_thread_tests() -> Result<(), InsertError> {
         PasteboardSnapshot::default()
     );
 
-    let oversized_pasteboard = unsafe { NSPasteboard::pasteboardWithUniqueName() };
+    let oversized_pasteboard = NSPasteboard::pasteboardWithUniqueName();
     let oversized = PasteboardSnapshot {
         items: (0..65)
             .map(|index| PasteboardItemSnapshot {
@@ -831,14 +831,13 @@ pub fn run_pasteboard_main_thread_tests() -> Result<(), InsertError> {
         Err(InsertError::PasteboardSnapshot)
     );
     assert_eq!(oversized_system.change_count(), change_count);
-    let items =
-        pasteboard_items_or_error(unsafe { oversized_system.pasteboard.pasteboardItems() })?;
+    let items = pasteboard_items_or_error(oversized_system.pasteboard.pasteboardItems())?;
     assert_eq!(items.len(), 65);
     for (index, expected) in [(0, 0_u8), (64, 64_u8)] {
-        let item = items.get(index).ok_or(InsertError::PasteboardSnapshot)?;
+        let item = snapshot_item(&items, index)?;
         let data = unsafe { item.dataForType(NSPasteboardTypeString) }
             .ok_or(InsertError::PasteboardSnapshot)?;
-        assert_eq!(data.bytes(), [expected]);
+        assert_eq!(data.to_vec(), [expected]);
     }
 
     native_transaction_tests::run(&expected)?;
@@ -851,13 +850,11 @@ fn write_snapshot_fixture(
     saved: &PasteboardSnapshot,
 ) -> Result<(), InsertError> {
     let objects = reconstruct_items(saved)?;
-    unsafe {
-        pasteboard.clearContents();
-        if saved.items.is_empty() || pasteboard.writeObjects(&objects) {
-            Ok(())
-        } else {
-            Err(InsertError::PasteboardWrite)
-        }
+    pasteboard.clearContents();
+    if saved.items.is_empty() || pasteboard.writeObjects(&objects) {
+        Ok(())
+    } else {
+        Err(InsertError::PasteboardWrite)
     }
 }
 
@@ -908,7 +905,7 @@ mod native_transaction_tests {
 
     impl Fixture {
         fn new(original: &PasteboardSnapshot) -> Result<Self, InsertError> {
-            let pasteboard = unsafe { NSPasteboard::pasteboardWithUniqueName() };
+            let pasteboard = NSPasteboard::pasteboardWithUniqueName();
             write_snapshot_fixture(&pasteboard, original)?;
             let captured = SystemPasteboard::new(pasteboard.clone())
                 .snapshot()?
@@ -945,7 +942,7 @@ mod native_transaction_tests {
         }
 
         fn change_count(&self) -> isize {
-            unsafe { self.pasteboard.changeCount() }
+            self.pasteboard.changeCount()
         }
 
         fn copy(&self, contents: &PasteboardSnapshot) -> Result<PasteboardSnapshot, InsertError> {
@@ -1408,7 +1405,7 @@ mod tests {
             data.reported_len
         }
 
-        fn copy_data(&mut self, data: Self::Data) -> Result<Vec<u8>, InsertError> {
+        fn copy_data(&mut self, data: Self::Data, _len: usize) -> Result<Vec<u8>, InsertError> {
             data.copy_calls.set(data.copy_calls.get() + 1);
             Ok(data.bytes)
         }

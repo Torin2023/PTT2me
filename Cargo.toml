@@ -7,18 +7,18 @@ description = "Minimal offline GigaAM v4 push-to-talk for macOS"
 
 [dependencies]
 base64 = "0.23"
-block2 = "0.5"
-cpal = "0.15"
+block2 = "0.6.2"
+cpal = "0.18.2"
 core-foundation = "0.10"
-core-graphics = "0.24"
+core-graphics = "0.25.0"
 ed25519-dalek = "3.0.0"
 libc = "0.2"
-objc2 = "0.5"
-objc2-foundation = { version = "0.2", features = [
-  "NSArray", "NSData", "NSString", "NSURL", "NSUserDefaults", "NSTimer", "NSRunLoop", "NSThread", "NSProcessInfo",
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std", "NSArray", "NSData", "NSString", "NSURL", "NSUserDefaults", "NSTimer", "NSRunLoop", "NSThread", "NSProcessInfo",
 ] }
-objc2-app-kit = { version = "0.2", features = [
-  "NSApplication", "NSStatusBar", "NSStatusItem", "NSStatusBarButton",
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+  "std", "objc2-core-foundation", "NSApplication", "NSStatusBar", "NSStatusItem", "NSStatusBarButton",
   "NSMenu", "NSMenuItem", "NSPasteboard", "NSPasteboardItem", "NSWorkspace", "NSImage",
   "NSButton", "NSButtonCell", "NSControl", "NSResponder", "NSView", "NSCell",
   "NSColor", "NSRunningApplication", "NSWindow", "NSGraphics", "NSFont",
