@@ -91,8 +91,7 @@ use crate::permission_migration::{
 };
 use crate::permissions::{
     self as os_permissions, MicrophoneAuthorization, MicrophonePermissionBoundary,
-    MicrophonePermissionFlow,
-    SystemPermissionProbe,
+    MicrophonePermissionFlow, SystemPermissionProbe,
 };
 use crate::preferences::{
     PreferenceError, PreferenceRepository, Preferences, RawPreferenceStore, SystemPreferenceStore,
@@ -788,7 +787,8 @@ impl Runtime {
             self.preflight.paste = None;
             self.preflight.restored = None;
         }
-        self.insertion.queue
+        self.insertion
+            .queue
             .discard_unless_current(&self.dictation_capture, self.controller.status());
         self.menu_readiness.set_ready(capture_start_allowed(
             self.controller.status(),
