@@ -341,7 +341,7 @@ verify_bundle_identity Update "$UPDATE_APP"
 for relative in \
     "Contents/MacOS/$PRODUCT" \
     "Contents/Frameworks/libsherpa-onnx-c-api.dylib" \
-    "Contents/Frameworks/libonnxruntime.1.17.1.dylib"; do
+    "Contents/Frameworks/libonnxruntime.dylib"; do
     "$SCRIPT_DIR/compare-macho-payload.sh" "$FULL_APP/$relative" "$UPDATE_APP/$relative" ||
         fail parity "Full and Update unsigned Mach-O payloads differ: $relative"
 done

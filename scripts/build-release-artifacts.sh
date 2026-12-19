@@ -267,7 +267,7 @@ codesign --force --sign - "$UPDATE_APP"
 for relative in \
     "Contents/MacOS/$PRODUCT" \
     "Contents/Frameworks/libsherpa-onnx-c-api.dylib" \
-    "Contents/Frameworks/libonnxruntime.1.17.1.dylib"; do
+    "Contents/Frameworks/libonnxruntime.dylib"; do
     "$SCRIPT_DIR/compare-macho-payload.sh" \
         "$FULL_APP/$relative" "$UPDATE_APP/$relative" ||
         fail "Full and Update unsigned payloads differ: $relative"

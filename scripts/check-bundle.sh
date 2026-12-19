@@ -149,7 +149,7 @@ check_executable_linkage() {
         [[ -n "$dependency" ]] || continue
         case "$dependency" in
             @rpath/libsherpa-onnx-c-api.dylib) found_sherpa=true ;;
-            @rpath/libonnxruntime.1.17.1.dylib) found_onnx=true ;;
+            @rpath/libonnxruntime.dylib) found_onnx=true ;;
             *)
                 is_system_dependency "$dependency" ||
                     fail "${path#"$APP_PATH"/} has unexpected dependency $dependency"
@@ -160,7 +160,7 @@ check_executable_linkage() {
     [[ "$found_sherpa" == true ]] ||
         fail "${path#"$APP_PATH"/} is missing @rpath/libsherpa-onnx-c-api.dylib"
     [[ "$found_onnx" == true ]] ||
-        fail "${path#"$APP_PATH"/} is missing @rpath/libonnxruntime.1.17.1.dylib"
+        fail "${path#"$APP_PATH"/} is missing @rpath/libonnxruntime.dylib"
 }
 
 check_sherpa_linkage() {
@@ -175,7 +175,7 @@ check_sherpa_linkage() {
         [[ -n "$dependency" ]] || continue
         case "$dependency" in
             @rpath/libsherpa-onnx-c-api.dylib) ;;
-            @rpath/libonnxruntime.1.17.1.dylib) found_onnx=true ;;
+            @rpath/libonnxruntime.dylib) found_onnx=true ;;
             *)
                 is_system_dependency "$dependency" ||
                     fail "${path#"$APP_PATH"/} has unexpected dependency $dependency"
@@ -184,7 +184,7 @@ check_sherpa_linkage() {
     done <<<"$dependencies"
 
     [[ "$found_onnx" == true ]] ||
-        fail "${path#"$APP_PATH"/} is missing @rpath/libonnxruntime.1.17.1.dylib"
+        fail "${path#"$APP_PATH"/} is missing @rpath/libonnxruntime.dylib"
 }
 
 check_onnx_linkage() {
@@ -197,7 +197,7 @@ check_onnx_linkage() {
     while IFS= read -r dependency; do
         [[ -n "$dependency" ]] || continue
         case "$dependency" in
-            @rpath/libonnxruntime.1.17.1.dylib) ;;
+            @rpath/libonnxruntime.dylib) ;;
             *)
                 is_system_dependency "$dependency" ||
                     fail "${path#"$APP_PATH"/} has unexpected dependency $dependency"
@@ -230,7 +230,7 @@ require_file "$EXECUTABLE"
 require_exact_arm64 "$EXECUTABLE"
 
 SHERPA_DYLIB="$FRAMEWORKS/libsherpa-onnx-c-api.dylib"
-ONNX_DYLIB="$FRAMEWORKS/libonnxruntime.1.17.1.dylib"
+ONNX_DYLIB="$FRAMEWORKS/libonnxruntime.dylib"
 require_file "$SHERPA_DYLIB"
 require_exact_arm64 "$SHERPA_DYLIB"
 require_file "$ONNX_DYLIB"
@@ -267,7 +267,7 @@ require_macos_minimum "$SHERPA_DYLIB" at-most
 require_macos_minimum "$ONNX_DYLIB" at-most
 
 require_dylib_id "$SHERPA_DYLIB" "@rpath/libsherpa-onnx-c-api.dylib"
-require_dylib_id "$ONNX_DYLIB" "@rpath/libonnxruntime.1.17.1.dylib"
+require_dylib_id "$ONNX_DYLIB" "@rpath/libonnxruntime.dylib"
 require_exact_executable_rpath "$EXECUTABLE"
 check_executable_linkage "$EXECUTABLE"
 check_sherpa_linkage "$SHERPA_DYLIB"

@@ -161,7 +161,7 @@ pub(super) fn execute(arguments: Arguments) -> Result<(BenchmarkReport, File), S
 }
 
 fn transcribe_cases(
-    recognizer: &mut sherpa_rs::transducer::TransducerRecognizer,
+    recognizer: &mut ptt2me::asr::TransducerRecognizer,
     prepared: &[PreparedCase],
     times: &mut [Vec<f64>],
     canonical_outputs: &mut [Option<String>],
@@ -171,7 +171,7 @@ fn transcribe_cases(
     for (index, case) in prepared.iter().enumerate() {
         let started = Instant::now();
         let output = recognizer
-            .transcribe(ptt2me::constants::SAMPLE_RATE, &case.samples)
+            .transcribe(ptt2me::constants::SAMPLE_RATE, &case.samples)?
             .trim()
             .to_owned();
         times[index].push(milliseconds(started.elapsed()));

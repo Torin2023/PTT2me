@@ -30,6 +30,9 @@ rustup toolchain install "$TOOLCHAIN" \
 cd -- "$REPO_ROOT"
 rustup show active-toolchain
 cargo fetch --locked --target aarch64-apple-darwin
+if [[ "$(uname -s):$(uname -m)" == Darwin:arm64 ]]; then
+    bash "$SCRIPT_DIR/prepare-sherpa-runtime.sh"
+fi
 
 CURRENT_AUDIT_VERSION="$(cargo audit --version 2>/dev/null | awk '{ print $NF }' || true)"
 if [[ "$CURRENT_AUDIT_VERSION" != "$AUDIT_VERSION" ]]; then

@@ -1,7 +1,9 @@
 use std::sync::mpsc::{Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
-use sherpa_rs::transducer::{TransducerConfig, TransducerRecognizer};
+use sherpa_onnx::{
+    OfflineModelConfig, OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig,
+};
 
 use crate::constants::SAMPLE_RATE;
 use crate::model::ModelPaths;
@@ -91,7 +93,7 @@ impl SherpaRecognizerBackend {
     }
 }
 
-// sherpa-rs accepts UTF-8 Strings. Reject unsupported Unix bytes rather than
+// The sherpa-onnx Rust wrapper accepts UTF-8 Strings. Reject unsupported Unix bytes rather than
 // silently opening a different, unverified path through lossy conversion.
 fn native_model_path(path: &std::path::Path) -> Result<String, String> {
     path.to_str()
@@ -111,7 +113,28 @@ impl RecognizerBackend for SherpaRecognizerBackend {
             .recognizer
             .as_mut()
             .ok_or_else(|| "model is not loaded".to_owned())?;
-        Ok(recognizer.transcribe(SAMPLE_RATE, samples))
+        recognizer.transcribe(SAMPLE_RATE, samples)
+    }
+}
+
+/// One reusable offline recognizer with a fresh stream for each utterance.
+#[doc(hidden)]
+pub struct TransducerRecognizer(OfflineRecognizer);
+
+impl TransducerRecognizer {
+    pub fn transcribe(&mut self, sample_rate: u32, samples: &[f32]) -> Result<String, String> {
+        let sample_rate = i32::try_from(sample_rate)
+            .map_err(|_| "sample rate exceeds native range".to_owned())?;
+        if i32::try_from(samples.len()).is_err() {
+            return Err("sample count exceeds native range".to_owned());
+        }
+        let stream = self.0.create_stream();
+        stream.accept_waveform(sample_rate, samples);
+        self.0.decode(&stream);
+        stream
+            .get_result()
+            .map(|result| result.text)
+            .ok_or_else(|| "could not read offline recognition result".to_owned())
     }
 }
 
@@ -120,36 +143,38 @@ pub fn load_sherpa_recognizer(
     paths: &ModelPaths,
     num_threads: i32,
 ) -> Result<TransducerRecognizer, String> {
-    TransducerRecognizer::new(transducer_config(paths, num_threads)?)
-        .map_err(|error| error.to_string())
+    OfflineRecognizer::create(&transducer_config(paths, num_threads)?)
+        .map(TransducerRecognizer)
+        .ok_or_else(|| "could not create offline recognizer".to_owned())
 }
 
-fn transducer_config(paths: &ModelPaths, num_threads: i32) -> Result<TransducerConfig, String> {
+fn transducer_config(
+    paths: &ModelPaths,
+    num_threads: i32,
+) -> Result<OfflineRecognizerConfig, String> {
     if !SUPPORTED_CPU_THREADS.contains(&num_threads) {
         return Err("unsupported ASR CPU thread count".to_owned());
     }
-    Ok(TransducerConfig {
-        encoder: native_model_path(paths.encoder())?,
-        decoder: native_model_path(paths.decoder())?,
-        joiner: native_model_path(paths.joiner())?,
-        tokens: native_model_path(paths.tokens())?,
-        model_type: "nemo_transducer".into(),
-        num_threads,
-        sample_rate: 16_000,
-        feature_dim: 80,
-        decoding_method: "greedy_search".into(),
-        debug: false,
-        provider: None,
+    let mut config = OfflineRecognizerConfig {
+        model_config: OfflineModelConfig {
+            transducer: OfflineTransducerModelConfig {
+                encoder: Some(native_model_path(paths.encoder())?),
+                decoder: Some(native_model_path(paths.decoder())?),
+                joiner: Some(native_model_path(paths.joiner())?),
+            },
+            tokens: Some(native_model_path(paths.tokens())?),
+            model_type: Some("nemo_transducer".into()),
+            num_threads,
+            debug: false,
+            provider: Some("cpu".into()),
+            ..Default::default()
+        },
+        decoding_method: Some("greedy_search".into()),
         ..Default::default()
-    })
-}
-
-#[cfg(test)]
-fn transducer_config_for_test(
-    paths: &ModelPaths,
-    num_threads: i32,
-) -> Result<TransducerConfig, String> {
-    transducer_config(paths, num_threads)
+    };
+    config.feat_config.sample_rate = SAMPLE_RATE as i32;
+    config.feat_config.feature_dim = 80;
+    Ok(config)
 }
 
 fn run_asr_worker<B: RecognizerBackend>(
@@ -244,6 +269,12 @@ mod tests {
     }
 
     #[test]
+    fn native_versions_match_verified_shared_release() {
+        assert_eq!(sherpa_onnx::version(), "2.0.4");
+        assert_eq!(sherpa_onnx::onnxruntime_version(), "1.28.2");
+    }
+
+    #[test]
     fn native_configuration_never_changes_non_utf8_verified_paths() {
         use std::os::unix::ffi::OsStringExt;
         let path = PathBuf::from(std::ffi::OsString::from_vec(b"/tmp/model-\xff".to_vec()));
@@ -274,15 +305,19 @@ mod tests {
         );
         let paths = model_paths();
         for threads in super::SUPPORTED_CPU_THREADS {
+            let config = super::transducer_config(&paths, threads).unwrap();
+            assert_eq!(config.model_config.num_threads, threads);
+            assert_eq!(config.model_config.provider.as_deref(), Some("cpu"));
             assert_eq!(
-                super::transducer_config_for_test(&paths, threads)
-                    .unwrap()
-                    .num_threads,
-                threads
+                config.model_config.model_type.as_deref(),
+                Some("nemo_transducer")
             );
+            assert_eq!(config.decoding_method.as_deref(), Some("greedy_search"));
+            assert_eq!(config.feat_config.sample_rate, 16_000);
+            assert_eq!(config.feat_config.feature_dim, 80);
         }
         for threads in [-1, 0, 3, 8] {
-            assert!(super::transducer_config_for_test(&paths, threads).is_err());
+            assert!(super::transducer_config(&paths, threads).is_err());
         }
     }
 

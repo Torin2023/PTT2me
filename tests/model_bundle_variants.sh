@@ -75,8 +75,8 @@ compile_macho_fixture() {
             -mmacosx-version-min="$minimum_macos" \
             -x c - \
             -dynamiclib \
-            -Wl,-install_name,@rpath/libonnxruntime.1.17.1.dylib \
-            -o "$output_directory/libonnxruntime.1.17.1.dylib"
+            -Wl,-install_name,@rpath/libonnxruntime.dylib \
+            -o "$output_directory/libonnxruntime.dylib"
     printf '%s\n' \
         'extern int onnx_symbol(void);' \
         'int sherpa_symbol(void) { return onnx_symbol(); }' |
@@ -86,7 +86,7 @@ compile_macho_fixture() {
             -x c - \
             -x none \
             -dynamiclib \
-            "$output_directory/libonnxruntime.1.17.1.dylib" \
+            "$output_directory/libonnxruntime.dylib" \
             -Wl,-install_name,@rpath/libsherpa-onnx-c-api.dylib \
             -o "$output_directory/libsherpa-onnx-c-api.dylib"
     printf '%s\n' \
@@ -99,7 +99,7 @@ compile_macho_fixture() {
             -x c - \
             -x none \
             "$output_directory/libsherpa-onnx-c-api.dylib" \
-            "$output_directory/libonnxruntime.1.17.1.dylib" \
+            "$output_directory/libonnxruntime.dylib" \
             -Wl,-rpath,@executable_path/../Frameworks \
             -o "$output_directory/PTT2me"
 }
@@ -120,7 +120,7 @@ create_update_bundle_fixture() {
     install -m 755 "$sherpa_dylib" \
         "$contents/Frameworks/libsherpa-onnx-c-api.dylib"
     install -m 755 "$onnx_dylib" \
-        "$contents/Frameworks/libonnxruntime.1.17.1.dylib"
+        "$contents/Frameworks/libonnxruntime.dylib"
     install -m 644 "$REPO_ROOT/assets/PTT2me.icns" \
         "$contents/Resources/PTT2me.icns"
 
@@ -143,7 +143,7 @@ create_update_bundle_fixture() {
         "Add :LSMinimumSystemVersion string 15.0" "$plist"
 
     codesign --force --sign - \
-        "$contents/Frameworks/libonnxruntime.1.17.1.dylib"
+        "$contents/Frameworks/libonnxruntime.dylib"
     codesign --force --sign - \
         "$contents/Frameworks/libsherpa-onnx-c-api.dylib"
     codesign --force --sign - "$contents/MacOS/PTT2me"
@@ -183,7 +183,7 @@ mkdir "$UNIVERSAL_FIXTURE"
 for macho_name in \
     PTT2me \
     libsherpa-onnx-c-api.dylib \
-    libonnxruntime.1.17.1.dylib; do
+    libonnxruntime.dylib; do
     lipo -create \
         "$ARM64_FIXTURE/$macho_name" \
         "$X86_64_FIXTURE/$macho_name" \
@@ -199,7 +199,7 @@ create_update_bundle_fixture \
     "$THIN_BUNDLE" \
     "$ARM64_FIXTURE/PTT2me" \
     "$ARM64_FIXTURE/libsherpa-onnx-c-api.dylib" \
-    "$ARM64_FIXTURE/libonnxruntime.1.17.1.dylib"
+    "$ARM64_FIXTURE/libonnxruntime.dylib"
 "$REPO_ROOT/scripts/check-bundle.sh" \
     --variant update \
     --model-manifest "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json" \
@@ -222,7 +222,7 @@ expect_failure_containing "deployment target 15.1 must be at-most macOS 15.0" \
 for universal_name in \
     Contents/MacOS/PTT2me \
     Contents/Frameworks/libsherpa-onnx-c-api.dylib \
-    Contents/Frameworks/libonnxruntime.1.17.1.dylib; do
+    Contents/Frameworks/libonnxruntime.dylib; do
     UNIVERSAL_BUNDLE="$TEMP_ROOT/universal-$(basename "$universal_name").app"
     case "$universal_name" in
         Contents/MacOS/PTT2me)
@@ -230,21 +230,21 @@ for universal_name in \
                 "$UNIVERSAL_BUNDLE" \
                 "$UNIVERSAL_FIXTURE/PTT2me" \
                 "$ARM64_FIXTURE/libsherpa-onnx-c-api.dylib" \
-                "$ARM64_FIXTURE/libonnxruntime.1.17.1.dylib"
+                "$ARM64_FIXTURE/libonnxruntime.dylib"
             ;;
         Contents/Frameworks/libsherpa-onnx-c-api.dylib)
             create_update_bundle_fixture \
                 "$UNIVERSAL_BUNDLE" \
                 "$ARM64_FIXTURE/PTT2me" \
                 "$UNIVERSAL_FIXTURE/libsherpa-onnx-c-api.dylib" \
-                "$ARM64_FIXTURE/libonnxruntime.1.17.1.dylib"
+                "$ARM64_FIXTURE/libonnxruntime.dylib"
             ;;
-        Contents/Frameworks/libonnxruntime.1.17.1.dylib)
+        Contents/Frameworks/libonnxruntime.dylib)
             create_update_bundle_fixture \
                 "$UNIVERSAL_BUNDLE" \
                 "$ARM64_FIXTURE/PTT2me" \
                 "$ARM64_FIXTURE/libsherpa-onnx-c-api.dylib" \
-                "$UNIVERSAL_FIXTURE/libonnxruntime.1.17.1.dylib"
+                "$UNIVERSAL_FIXTURE/libonnxruntime.dylib"
             ;;
     esac
     expect_failure_containing \
@@ -283,7 +283,7 @@ printf '%s\n' \
     'mkdir -p "$release"' \
     'cp "$FIXTURE_BIN_DIR/PTT2me" "$release/ptt2me"' \
     'cp "$FIXTURE_BIN_DIR/libsherpa-onnx-c-api.dylib" "$release/"' \
-    'cp "$FIXTURE_BIN_DIR/libonnxruntime.1.17.1.dylib" "$release/"' \
+    'cp "$FIXTURE_BIN_DIR/libonnxruntime.dylib" "$release/"' \
     >"$BUILD_FIXTURE_REPO/fake-tools/cargo"
 printf '%s\n' \
     '#!/bin/bash' \
@@ -296,7 +296,7 @@ UNIVERSAL_LIBRARY_INPUT="$TEMP_ROOT/universal-library-input"
 mkdir "$UNIVERSAL_LIBRARY_INPUT"
 cp "$ARM64_FIXTURE/PTT2me" "$UNIVERSAL_LIBRARY_INPUT/PTT2me"
 cp "$UNIVERSAL_FIXTURE/libsherpa-onnx-c-api.dylib" "$UNIVERSAL_LIBRARY_INPUT/"
-cp "$UNIVERSAL_FIXTURE/libonnxruntime.1.17.1.dylib" "$UNIVERSAL_LIBRARY_INPUT/"
+cp "$UNIVERSAL_FIXTURE/libonnxruntime.dylib" "$UNIVERSAL_LIBRARY_INPUT/"
 PACKAGED_APP="$TEMP_ROOT/packaged-universal-input.app"
 env \
     PATH="$BUILD_FIXTURE_REPO/fake-tools:$PATH" \
@@ -309,7 +309,7 @@ env \
 expect_exact_architecture \
     arm64 "$PACKAGED_APP/Contents/Frameworks/libsherpa-onnx-c-api.dylib"
 expect_exact_architecture \
-    arm64 "$PACKAGED_APP/Contents/Frameworks/libonnxruntime.1.17.1.dylib"
+    arm64 "$PACKAGED_APP/Contents/Frameworks/libonnxruntime.dylib"
 
 PACKAGED_THIN_APP="$TEMP_ROOT/packaged-thin-input.app"
 env \
@@ -323,13 +323,13 @@ env \
 expect_exact_architecture \
     arm64 "$PACKAGED_THIN_APP/Contents/Frameworks/libsherpa-onnx-c-api.dylib"
 expect_exact_architecture \
-    arm64 "$PACKAGED_THIN_APP/Contents/Frameworks/libonnxruntime.1.17.1.dylib"
+    arm64 "$PACKAGED_THIN_APP/Contents/Frameworks/libonnxruntime.dylib"
 
 X86_64_LIBRARY_INPUT="$TEMP_ROOT/x86_64-library-input"
 mkdir "$X86_64_LIBRARY_INPUT"
 cp "$ARM64_FIXTURE/PTT2me" "$X86_64_LIBRARY_INPUT/PTT2me"
 cp "$X86_64_FIXTURE/libsherpa-onnx-c-api.dylib" "$X86_64_LIBRARY_INPUT/"
-cp "$X86_64_FIXTURE/libonnxruntime.1.17.1.dylib" "$X86_64_LIBRARY_INPUT/"
+cp "$X86_64_FIXTURE/libonnxruntime.dylib" "$X86_64_LIBRARY_INPUT/"
 expect_failure_containing \
     "does not contain arm64" \
     env \
@@ -387,7 +387,7 @@ mkdir -p \
 touch \
     "$INVALID_IDENTITY_APP/Contents/MacOS/PTT2me" \
     "$INVALID_IDENTITY_APP/Contents/Frameworks/libsherpa-onnx-c-api.dylib" \
-    "$INVALID_IDENTITY_APP/Contents/Frameworks/libonnxruntime.1.17.1.dylib"
+    "$INVALID_IDENTITY_APP/Contents/Frameworks/libonnxruntime.dylib"
 cp "$REPO_ROOT/assets/PTT2me.icns" \
     "$INVALID_IDENTITY_APP/Contents/Resources/PTT2me.icns"
 INVALID_IDENTITY_PLIST="$INVALID_IDENTITY_APP/Contents/Info.plist"

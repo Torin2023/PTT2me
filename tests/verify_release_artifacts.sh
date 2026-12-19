@@ -159,7 +159,7 @@ EOF
     chmod 755 "$app/Contents/MacOS/PTT2me"
     printf '%s' executable-payload >"$app/Contents/MacOS/payload.bin"
     printf '%s' sherpa-payload >"$app/Contents/Frameworks/libsherpa-onnx-c-api.dylib"
-    printf '%s' onnx-payload >"$app/Contents/Frameworks/libonnxruntime.1.17.1.dylib"
+    printf '%s' onnx-payload >"$app/Contents/Frameworks/libonnxruntime.dylib"
     ln -s /Applications "$IMAGE_ROOT/$variant/Applications"
 }
 

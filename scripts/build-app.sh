@@ -109,7 +109,7 @@ LICENSE_DESTINATION="$RESOURCES/licenses"
 ICON_SOURCE="$REPO_ROOT/assets/PTT2me.icns"
 RELEASE_DIR="target/$TARGET/release"
 SHERPA_DYLIB="libsherpa-onnx-c-api.dylib"
-ONNX_DYLIB="libonnxruntime.1.17.1.dylib"
+ONNX_DYLIB="libonnxruntime.dylib"
 
 require_nonempty_file() {
     [[ -s "$1" ]] || {
@@ -142,7 +142,6 @@ install_arm64_library() {
 for license_file in \
     GIGAAM-MIT.txt \
     RTRB-MIT.txt \
-    SHERPA-RS-MIT.txt \
     SHERPA-ONNX-APACHE-2.0.txt \
     ONNXRUNTIME-MIT.txt \
     ONNXRUNTIME-NOTICES.txt; do
@@ -206,7 +205,6 @@ fi
 for license_file in \
     GIGAAM-MIT.txt \
     RTRB-MIT.txt \
-    SHERPA-RS-MIT.txt \
     SHERPA-ONNX-APACHE-2.0.txt \
     ONNXRUNTIME-MIT.txt \
     ONNXRUNTIME-NOTICES.txt; do
@@ -244,6 +242,17 @@ rewrite_dependency() {
 rewrite_dependency "$MACOS/$PRODUCT" "$SHERPA_DYLIB"
 rewrite_dependency "$MACOS/$PRODUCT" "$ONNX_DYLIB"
 rewrite_dependency "$FRAMEWORKS/$SHERPA_DYLIB" "$ONNX_DYLIB"
+
+# Loose Cargo executables need target-local runtime lookup; the distributed app
+# must use only its signed Frameworks directory.
+while IFS= read -r rpath; do
+    case "$rpath" in
+        '@loader_path'|'@loader_path/..')
+            install_name_tool -delete_rpath "$rpath" "$MACOS/$PRODUCT"
+            ;;
+    esac
+done < <(otool -l "$MACOS/$PRODUCT" |
+    awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }')
 
 if ! otool -l "$MACOS/$PRODUCT" |
     awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }' |

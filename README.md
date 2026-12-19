@@ -49,6 +49,12 @@ checks use that snapshot with `cargo audit --no-fetch --deny warnings`. The
 environment needs no repository or application secrets. Agent internet access
 can remain disabled after setup.
 
+On Apple Silicon the setup also prepares the
+checksum-pinned Sherpa/ONNX native libraries under `target/native/`. If you
+clear `target/`, run `bash scripts/prepare-sherpa-runtime.sh` before the
+next Cargo build or test. A plain Cargo build does not fetch an unverified
+native archive.
+
 PTT2me intentionally does not use GitHub Codespaces. Codex Cloud is a Linux
 editing environment, while PTT2me is a macOS-only application. The development
 workflow therefore separates responsibilities:
