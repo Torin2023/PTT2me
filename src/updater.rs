@@ -1394,6 +1394,10 @@ pub trait QuarantineChecker: Send + Sync {
     fn has_quarantine(&self, path: &Path) -> Result<bool, UpdateFailure>;
 }
 
+mod progress;
+use progress::ProgressReader;
+pub(crate) use progress::TransferProgress;
+
 pub struct ArtifactWorker<F, S, Q> {
     fetch: F,
     storage: S,
@@ -1420,15 +1424,27 @@ where
         kind: ArtifactKind,
         artifact: &ArtifactDescriptor,
     ) -> Result<VerifiedDownload, UpdateFailure> {
+        self.download_reporting(release, kind, artifact, |_| {})
+    }
+
+    pub(crate) fn download_reporting<FN: FnMut(TransferProgress) + Send>(
+        &self,
+        release: &VerifiedRelease,
+        kind: ArtifactKind,
+        artifact: &ArtifactDescriptor,
+        mut report: FN,
+    ) -> Result<VerifiedDownload, UpdateFailure> {
         if let Some(path) = self.storage.lookup_verified(release, kind, artifact)? {
+            report(TransferProgress::Verifying);
             return self.finish_download(release, path);
         }
-        let mut response = self.fetch.fetch_artifact(artifact)?;
+        let response = self.fetch.fetch_artifact(artifact)?;
+        let mut reader = ProgressReader::new(response.reader, artifact.size, &mut report);
         let path = self.storage.store_verified(
             release,
             kind,
             artifact,
-            response.reader.as_mut(),
+            &mut reader,
             response.content_length,
         )?;
         self.finish_download(release, path)

@@ -34,7 +34,7 @@ pub(super) fn version_item(
     let check = menu_item(
         mtm,
         CHECK_FOR_UPDATES_TITLE,
-        Some(sel!(performUpdaterAction:)),
+        Some(sel!(showOrCheckUpdater:)),
     );
     unsafe {
         check.setTarget(Some(target));

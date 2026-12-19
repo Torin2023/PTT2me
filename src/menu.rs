@@ -1,4 +1,5 @@
 mod about;
+mod update_window;
 
 use crate::event_wake::EventNotifier;
 use crate::output_preferences::ClipboardRestoreDelay;
@@ -25,7 +26,7 @@ use crate::diagnostics;
 use crate::hotkey::{AssignmentEpoch, HotkeyControl};
 use crate::preferences::{HoldThreshold, Preferences, TriggerKey};
 use crate::state::{AppStatus, PermissionKind};
-use crate::updater::{ArtifactKind, RetryAction, UpdateFailure, UpdaterState};
+use crate::updater::{ArtifactKind, RetryAction, TransferProgress, UpdateFailure, UpdaterState};
 
 const CHECK_FOR_UPDATES_TITLE: &str = "Проверить обновления";
 const TRAILING_SPACE_TITLE: &str = "Пробел в конце фразы";
@@ -47,6 +48,7 @@ pub struct MenuProjection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UpdaterMenuAction {
     CheckForUpdates,
+    ShowUpdateWindow,
     DownloadUpdate,
     RetryUpdate,
     OpenDownloadedUpdate,
@@ -503,6 +505,9 @@ struct MenuTargetIvars {
     updater_action_sender: Sender<UpdaterMenuAction>,
     status_action: Cell<Option<StatusActionKind>>,
     updater_action: Cell<Option<UpdaterMenuAction>>,
+    updater_window_action: Cell<Option<UpdaterMenuAction>>,
+    updater_version_action: Cell<Option<UpdaterMenuAction>>,
+    update_window: RefCell<Option<update_window::UpdateWindow>>,
     append_space: Cell<bool>,
 }
 
@@ -623,6 +628,23 @@ define_class!(
             self.ivars().publisher.notifier.send(&self.ivars().updater_action_sender, action);
         }
 
+        #[unsafe(method(showOrCheckUpdater:))]
+        fn show_or_check_updater(&self, _sender: &AnyObject) {
+            self.send_update_selection(self.ivars().updater_version_action.get());
+        }
+
+        #[unsafe(method(performUpdaterWindowAction:))]
+        fn perform_updater_window_action(&self, _sender: &AnyObject) {
+            self.send_update_selection(self.ivars().updater_window_action.get());
+        }
+
+        #[unsafe(method(closeUpdaterWindow:))]
+        fn close_updater_window(&self, _sender: &AnyObject) {
+            if let Some(window) = self.ivars().update_window.borrow().as_ref() {
+                window.hide();
+            }
+        }
+
         #[unsafe(method(assignTrigger:))]
         fn assign_trigger(&self, _sender: &AnyObject) {
             self.ivars().publisher.begin_assignment();
@@ -674,6 +696,15 @@ define_class!(
 );
 
 impl MenuTarget {
+    fn send_update_selection(&self, action: Option<UpdaterMenuAction>) {
+        if let Some(action) = action {
+            self.ivars()
+                .publisher
+                .notifier
+                .send(&self.ivars().updater_action_sender, action);
+        }
+    }
+
     fn new(
         mtm: MainThreadMarker,
         publisher: MenuCommandPublisher,
@@ -688,6 +719,9 @@ impl MenuTarget {
             updater_action_sender,
             status_action: Cell::new(None),
             updater_action: Cell::new(None),
+            updater_window_action: Cell::new(None),
+            updater_version_action: Cell::new(None),
+            update_window: RefCell::new(None),
             append_space: Cell::new(append_space),
         });
         unsafe { msg_send![super(this), init] }
@@ -1003,7 +1037,7 @@ impl MenuBar {
             pulse_active: false,
         };
         menu_bar.render(&AppStatus::PreparingModel);
-        menu_bar.render_updater(None, false, None);
+        menu_bar.render_updater(None, false, None, None);
         menu_bar.render_preferences(preferences);
         menu_bar.render_append_space(append_space);
         menu_bar.render_clipboard_restore_delay(ClipboardRestoreDelay::default());
@@ -1057,8 +1091,18 @@ impl MenuBar {
         state: Option<&UpdaterState>,
         open_enabled: bool,
         last_open_failure: Option<UpdateFailure>,
+        transfer: Option<TransferProgress>,
     ) {
-        let projection = UpdaterMenuProjection::from_state(state, open_enabled, last_open_failure);
+        let mut projection =
+            UpdaterMenuProjection::from_state(state, open_enabled, last_open_failure);
+        if let Some(UpdaterState::Downloading { release, .. }) = state {
+            projection.information_title = match transfer.unwrap_or(TransferProgress::Percent(0)) {
+                TransferProgress::Percent(p) => {
+                    format!("Загрузка обновления {}: {p}%", release.version)
+                }
+                TransferProgress::Verifying => "Проверка файла обновления…".into(),
+            };
+        }
         let show_main_action = projection.shows_action_in_main_menu();
         let show_version_check = projection.shows_check_in_version_menu();
         self.status_line.borrow_mut().update = projection.information_title;
@@ -1068,10 +1112,50 @@ impl MenuBar {
         self.updater_action_row.setHidden(!show_main_action);
         self.updater_action_row
             .setEnabled(show_main_action && projection.action_enabled);
-        self.updater_check_row.setHidden(!show_version_check);
+        self.updater_check_row.setHidden(state.is_none());
+        self.updater_check_row.setEnabled(state.is_some());
         self.updater_check_row
-            .setEnabled(show_version_check && projection.action_enabled);
+            .setTitle(&NSString::from_str(if show_version_check {
+                CHECK_FOR_UPDATES_TITLE
+            } else {
+                "Окно обновления…"
+            }));
+        self._target
+            .ivars()
+            .updater_version_action
+            .set(state.map(|_| {
+                if show_version_check {
+                    UpdaterMenuAction::CheckForUpdates
+                } else {
+                    UpdaterMenuAction::ShowUpdateWindow
+                }
+            }));
         self._target.ivars().updater_action.set(projection.action);
+        if let Some(window) = self._target.ivars().update_window.borrow().as_ref() {
+            let view = update_window::UpdateView::from_state(
+                state,
+                open_enabled,
+                last_open_failure,
+                transfer,
+            );
+            self._target
+                .ivars()
+                .updater_window_action
+                .set(view.action());
+            window.render(&view);
+        }
+    }
+
+    pub(crate) fn show_update_window(&self) {
+        let mtm = main_thread_marker();
+        let window = {
+            let mut cached = self._target.ivars().update_window.borrow_mut();
+            cached
+                .get_or_insert_with(|| update_window::UpdateWindow::new(mtm, &self._target))
+                .window()
+        };
+        objc2_app_kit::NSApplication::sharedApplication(mtm).activate();
+        window.makeKeyAndOrderFront(None);
     }
 
     pub fn render_preferences(&mut self, preferences: Preferences) {
@@ -1144,7 +1228,7 @@ pub fn check_about_submenu_on_main_thread() {
     let mtm = main_thread_marker();
     let (command_tx, _commands) = mpsc::channel();
     let (action_tx, _actions) = mpsc::channel();
-    let (updater_tx, _updater) = mpsc::channel();
+    let (updater_tx, updater) = mpsc::channel();
     let target = MenuTarget::new(
         mtm,
         MenuCommandPublisher::new(
@@ -1169,7 +1253,7 @@ pub fn check_about_submenu_on_main_thread() {
         &*check as *const _
     );
     assert_eq!(check.title().to_string(), CHECK_FOR_UPDATES_TITLE);
-    assert_eq!(check.action(), Some(sel!(performUpdaterAction:)));
+    assert_eq!(check.action(), Some(sel!(showOrCheckUpdater:)));
     assert!(check.target().is_some());
     assert!(check.isHidden());
     assert!(!check.isEnabled());
@@ -1186,6 +1270,17 @@ pub fn check_about_submenu_on_main_thread() {
         assert!(item.isEnabled());
         assert!(item.target().is_some());
     }
+
+    // Exercise the actual AppKit button target without stealing the foreground.
+    objc2_app_kit::NSApplication::sharedApplication(mtm);
+    target
+        .ivars()
+        .updater_window_action
+        .set(Some(UpdaterMenuAction::DownloadUpdate));
+    let window = update_window::UpdateWindow::new(mtm, &target);
+    window.verify_fixture();
+    assert_eq!(updater.try_recv(), Ok(UpdaterMenuAction::DownloadUpdate));
+    assert!(updater.try_recv().is_err());
 }
 
 fn main_thread_marker() -> MainThreadMarker {
@@ -1298,6 +1393,56 @@ mod tests {
         ArtifactKind, CheckReason, OfferDisposition, OperationId, RetryAction, SelectedArtifact,
         UpdateFailure, UpdaterState,
     };
+
+    #[test]
+    fn update_window_selects_only_actions_that_match_the_current_stage() {
+        use crate::menu::update_window::UpdateView;
+        use crate::updater::TransferProgress;
+        let release = updater_release();
+        let artifact = selected(ArtifactKind::Update, &release);
+        let offer = UpdaterState::Available {
+            release: release.clone(),
+            artifact: artifact.clone(),
+        };
+        let render =
+            |state, open, progress| UpdateView::from_state(Some(state), open, None, progress);
+        assert_eq!(
+            render(&offer, true, None).action(),
+            Some(UpdaterMenuAction::DownloadUpdate)
+        );
+        let busy = UpdaterState::Downloading {
+            release: release.clone(),
+            artifact: artifact.clone(),
+            disposition: OfferDisposition::Available,
+            operation_id: OperationId(42),
+        };
+        assert_eq!(
+            render(&busy, true, Some(TransferProgress::Percent(42))).action(),
+            None
+        );
+        assert_eq!(
+            render(&busy, true, Some(TransferProgress::Verifying)).action(),
+            None
+        );
+        let ready = UpdaterState::ReadyToInstall {
+            release: release.clone(),
+            artifact,
+            disposition: OfferDisposition::Available,
+            path: "update.dmg".into(),
+        };
+        assert_eq!(render(&ready, false, None).action(), None);
+        assert_eq!(
+            render(&ready, true, None).action(),
+            Some(UpdaterMenuAction::OpenDownloadedUpdate)
+        );
+        let incompatible = UpdaterState::Incompatible {
+            release,
+            required_macos: MacOsVersion::parse("99.0").unwrap(),
+            outdated: true,
+        };
+        assert_eq!(render(&incompatible, true, None).action(), None);
+        assert_eq!(render(&UpdaterState::Current, true, None).action(), None);
+    }
 
     fn updater_release() -> Box<VerifiedRelease> {
         Box::new(VerifiedRelease {

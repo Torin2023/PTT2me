@@ -508,7 +508,16 @@ impl Runtime {
             if self.updater.is_none() {
                 return true;
             }
+            if matches!(
+                action,
+                UpdaterMenuAction::CheckForUpdates
+                    | UpdaterMenuAction::ShowUpdateWindow
+                    | UpdaterMenuAction::DownloadUpdate
+            ) {
+                self.menu.show_update_window();
+            }
             let effects = match action {
+                UpdaterMenuAction::ShowUpdateWindow => Vec::new(),
                 UpdaterMenuAction::CheckForUpdates => self
                     .updater
                     .as_mut()
@@ -570,6 +579,9 @@ impl Runtime {
             self.updater
                 .as_ref()
                 .and_then(SystemUpdaterLane::last_open_failure),
+            self.updater
+                .as_ref()
+                .and_then(SystemUpdaterLane::transfer_progress),
         );
     }
 
