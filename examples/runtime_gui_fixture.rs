@@ -9,13 +9,15 @@ mod quality;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use core_foundation::runloop::{kCFRunLoopDefaultMode, CFRunLoop};
-use objc2::{msg_send, sel, ClassType};
+use objc2::{msg_send, rc::autoreleasepool, sel, ClassType};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSMenu, NSMenuItem,
-    NSPasteboard, NSPasteboardTypeString, NSTextView, NSWindow, NSWindowStyleMask, NSWorkspace,
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEventMask, NSMenu,
+    NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSTextView, NSWindow, NSWindowStyleMask,
+    NSWorkspace,
 };
-use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString,
+};
 use ptt2me::asr::AsrProfile;
 use ptt2me::model_store::{embedded_model_manifest, verify_model_directory};
 use ptt2me::runtime::gui_fixture::{FaultPhase, Fixture};
@@ -66,11 +68,21 @@ fn pump_until(mut check: impl FnMut() -> bool, timeout: Duration) -> bool {
         if Instant::now() >= deadline {
             return false;
         }
-        CFRunLoop::run_in_mode(
-            unsafe { kCFRunLoopDefaultMode },
-            Duration::from_millis(5),
-            true,
-        );
+        // A bare CFRunLoop does not deliver the application's NSEvents.
+        // AppKit also pumps Runtime's registered CF sources while waiting.
+        let mtm = MainThreadMarker::new().expect("fixture must pump on the main thread");
+        let app = NSApplication::sharedApplication(mtm);
+        autoreleasepool(|_| unsafe {
+            let until = NSDate::dateWithTimeIntervalSinceNow(0.005);
+            if let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                NSEventMask::Any,
+                Some(&until),
+                NSDefaultRunLoopMode,
+                true,
+            ) {
+                app.sendEvent(&event);
+            }
+        });
     }
 }
 
@@ -120,9 +132,9 @@ fn run(preflight: bool) -> Result<(), &'static str> {
     };
     let mtm = MainThreadMarker::new().ok_or("fixture not on main thread")?;
     let app = NSApplication::sharedApplication(mtm);
-    if !app.setActivationPolicy(NSApplicationActivationPolicy::Regular) {
-        return Err("fixture activation policy unavailable");
-    }
+    // The return value can be false before the system finishes launching
+    // AppKit. Check actual editor focus after activation, not this return bit.
+    let _ = app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     let rect = NSRect::new(NSPoint::new(120.0, 120.0), NSSize::new(560.0, 240.0));
     let window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
@@ -164,6 +176,7 @@ fn run(preflight: bool) -> Result<(), &'static str> {
         app.setMainMenu(Some(&menu));
         app.finishLaunching();
     }
+    let _ = app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     window.makeKeyAndOrderFront(None);
     #[allow(deprecated)] // Available on the project's macOS 13 deployment target.
     app.activateIgnoringOtherApps(true);

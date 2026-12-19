@@ -40,7 +40,7 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 tempfile = "3"
 
 [features]
-test-support = []
+test-support = ["objc2-app-kit/NSEvent", "objc2-foundation/NSDate"]
 
 [[test]]
 name = "pasteboard_main"
