@@ -18,7 +18,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 use ptt2me::asr::AsrProfile;
 use ptt2me::model_store::{embedded_model_manifest, verify_model_directory};
-use ptt2me::runtime::gui_fixture::Fixture;
+use ptt2me::runtime::gui_fixture::{FaultPhase, Fixture};
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
@@ -207,6 +207,28 @@ fn run(preflight: bool) -> Result<(), &'static str> {
         if !pump_until(|| fixture.ready(), Duration::from_secs(180)) {
             return Err("GigaAM did not become ready");
         }
+        let sample = corpus.cases[0].samples.clone();
+        let marker_restored =
+            || unsafe { board.stringForType(NSPasteboardTypeString) }.as_deref() == Some(&*marker);
+        fixture.press(sample.clone())?;
+        fixture.release()?;
+        if !pump_until(
+            || {
+                fixture.ready()
+                    && fixture.clipboard_restored()
+                    && !unsafe { editor.string().is_empty() }
+            },
+            Duration::from_secs(60),
+        ) || !marker_restored()
+            || quality::normalize(&unsafe { editor.string().to_string() })
+                .map_err(|_| "standalone editor result out of range")?
+                != references[0]
+        {
+            return Err("standalone phrase or clipboard did not match");
+        }
+        println!("PASS: single phrase");
+        unsafe { editor.setString(&NSString::from_str("")) };
+
         let mut previous = String::new();
         for (index, case) in corpus.cases.into_iter().enumerate() {
             fixture.press(case.samples)?;
@@ -240,16 +262,109 @@ fn run(preflight: bool) -> Result<(), &'static str> {
         if !pump_until(|| fixture.clipboard_restored(), Duration::from_secs(3)) {
             return Err("clipboard transaction did not settle");
         }
-        if !pump_until(
+        if pump_until(
             || unsafe { editor.string().to_string() != previous },
             Duration::from_millis(200),
-        ) && unsafe { board.stringForType(NSPasteboardTypeString) }.as_deref() == Some(&*marker)
+        ) || !marker_restored()
         {
-            println!("verified corpus SHA-256 {}", corpus.manifest_sha256);
-            Ok(())
-        } else {
-            Err("unexpected editor change or clipboard marker not restored")
+            return Err("unexpected editor change or clipboard marker not restored");
         }
+        println!(
+            "PASS: two consecutive phrases, verified corpus SHA-256 {}",
+            corpus.manifest_sha256
+        );
+        for phase in [FaultPhase::BeforePaste, FaultPhase::AfterPaste] {
+            fixture.arm_worker_exit(phase)?;
+            fixture.press(sample.clone())?;
+            fixture.release()?;
+            if !pump_until(
+                || {
+                    fixture.worker_exit_verified().is_some()
+                        && fixture.ready()
+                        && fixture.clipboard_restored()
+                },
+                Duration::from_secs(60),
+            ) || fixture.worker_exit_verified() != Some(true)
+                || !marker_restored()
+            {
+                return Err("worker-exit recovery or original restore deadline was not verified");
+            }
+            let actual = unsafe { editor.string().to_string() };
+            let suffix = actual
+                .strip_prefix(&previous)
+                .ok_or("editor prefix changed after worker exit")?;
+            let words =
+                quality::normalize(suffix).map_err(|_| "worker-exit editor text out of range")?;
+            match phase {
+                FaultPhase::BeforePaste if suffix.is_empty() => {}
+                FaultPhase::AfterPaste if words == references[0] => {}
+                _ => return Err("worker exit caused missing or duplicate text"),
+            }
+            previous = actual;
+            if pump_until(
+                || unsafe { editor.string().to_string() != previous },
+                Duration::from_millis(200),
+            ) {
+                return Err("late duplicated output after worker exit");
+            }
+            println!("PASS: worker exit at {phase:?}");
+        }
+
+        let fresh_marker = NSString::from_str("new copy in the isolated fixture");
+        fixture.prepare_copy_case();
+        fixture.press(sample.clone())?;
+        fixture.release()?;
+        if !pump_until(
+            || unsafe { editor.string().to_string() != previous },
+            Duration::from_secs(60),
+        ) || fixture.clipboard_restored()
+        {
+            return Err("no live clipboard transaction after visible paste");
+        }
+        // Simulate a new user copy only after the actual responder inserted
+        // the old temporary text. Never place new data ahead of Command-V.
+        unsafe {
+            board.clearContents();
+            if !board.setString_forType(&fresh_marker, NSPasteboardTypeString) {
+                return Err("could not copy the new fixture value");
+            }
+        }
+        fixture.allow_copy_confirmation();
+        if !pump_until(
+            || fixture.ready() && fixture.clipboard_restored(),
+            Duration::from_secs(3),
+        ) || unsafe { board.stringForType(NSPasteboardTypeString) }.as_deref()
+            != Some(&*fresh_marker)
+        {
+            return Err("the new clipboard value did not survive");
+        }
+        let actual = unsafe { editor.string().to_string() };
+        let suffix = actual
+            .strip_prefix(&previous)
+            .ok_or("clipboard case replaced editor prefix")?;
+        if quality::normalize(suffix).map_err(|_| "clipboard case text out of range")?
+            != references[0]
+        {
+            return Err("new copy disturbed the intended paste");
+        }
+        println!("PASS: new clipboard value survives");
+        previous = actual;
+
+        fixture.hold_next_paste();
+        fixture.press(sample)?;
+        fixture.release()?;
+        if !pump_until(|| fixture.paste_staged(), Duration::from_secs(60)) {
+            return Err("shutdown case did not stage a paste");
+        }
+        fixture.finish()?;
+        if unsafe { editor.string().to_string() } != previous
+            || unsafe { board.stringForType(NSPasteboardTypeString) }.as_deref()
+                != Some(&*fresh_marker)
+        {
+            return Err("shutdown did not restore its staged transaction");
+        }
+        println!("PASS: shutdown cleans pending paste and worker");
+        Ok(())
     })();
     let cleanup = fixture.finish();
     window.close();

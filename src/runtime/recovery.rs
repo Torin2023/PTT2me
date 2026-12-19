@@ -58,6 +58,8 @@ impl Runtime {
         self.recognition.invalidate(&self.run_loop);
         cancel_timer(&self.run_loop, &mut self.error_timer);
         self.dispatch(AppEvent::AsrUnavailable);
+        #[cfg(feature = "test-support")]
+        self.record_fixture_recovery(&error);
         if let Some(paths) = self.asr_recovery.failure() {
             self.reload_asr(paths);
         } else if !self.recognition.task.retry_ready() {

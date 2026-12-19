@@ -167,6 +167,8 @@ pub struct Runtime {
     insertion: InsertionRuntime,
     #[cfg(feature = "test-support")]
     fixture_focus: Option<Box<dyn Fn() -> bool>>,
+    #[cfg(feature = "test-support")]
+    fixture_fault: gui_fixture::FaultProbe,
     _pin: PhantomPinned,
 }
 
@@ -274,6 +276,8 @@ impl Runtime {
             insertion: InsertionRuntime::new(),
             #[cfg(feature = "test-support")]
             fixture_focus: None,
+            #[cfg(feature = "test-support")]
+            fixture_fault: gui_fixture::FaultProbe::default(),
             _pin: PhantomPinned,
         });
 

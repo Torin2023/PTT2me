@@ -2,6 +2,34 @@
 //! permission migration, real microphone, global hotkey, or updater.
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaultPhase {
+    BeforePaste,
+    AfterPaste,
+}
+
+#[derive(Default)]
+pub(super) struct FaultProbe {
+    armed: Option<FaultPhase>,
+    fired: Option<FaultPhase>,
+    expected_deadline: Option<Instant>,
+    verified: Option<bool>,
+    copy_armed: bool,
+    copy_deadline: Option<Instant>,
+    hold_paste: bool,
+}
+
+impl FaultProbe {
+    pub(super) fn hold_confirmation(&self) -> bool {
+        let now = Instant::now();
+        (self.fired == Some(FaultPhase::AfterPaste)
+            && self
+                .expected_deadline
+                .is_some_and(|deadline| now < deadline))
+            || self.copy_deadline.is_some_and(|deadline| now < deadline)
+    }
+}
+
 pub struct Fixture {
     owner: Pin<Box<Runtime>>,
 }
@@ -67,6 +95,51 @@ impl Fixture {
         Ok(())
     }
 
+    pub fn arm_worker_exit(&mut self, phase: FaultPhase) -> Result<(), &'static str> {
+        let source = self.owner.event_source.clone();
+        let _guard = source.suspend();
+        let runtime = unsafe { self.owner.as_mut().get_unchecked_mut() };
+        if runtime.controller.status() != &AppStatus::Ready || runtime.clipboard_busy() {
+            return Err("cannot arm worker exit while Runtime is busy");
+        }
+        runtime.fixture_fault = FaultProbe {
+            armed: Some(phase),
+            ..FaultProbe::default()
+        };
+        Ok(())
+    }
+
+    pub fn prepare_copy_case(&mut self) {
+        let source = self.owner.event_source.clone();
+        let _guard = source.suspend();
+        let runtime = unsafe { self.owner.as_mut().get_unchecked_mut() };
+        runtime.fixture_fault.copy_armed = true;
+    }
+
+    pub fn allow_copy_confirmation(&mut self) {
+        let source = self.owner.event_source.clone();
+        let _guard = source.suspend();
+        let runtime = unsafe { self.owner.as_mut().get_unchecked_mut() };
+        runtime.fixture_fault.copy_deadline = None;
+    }
+
+    pub fn hold_next_paste(&mut self) {
+        let source = self.owner.event_source.clone();
+        let _guard = source.suspend();
+        let runtime = unsafe { self.owner.as_mut().get_unchecked_mut() };
+        runtime.fixture_fault.hold_paste = true;
+    }
+
+    pub fn paste_staged(&self) -> bool {
+        self.owner.insertion.pending.as_ref().is_some_and(|paste| {
+            paste.state == PasteFlowState::AwaitingPaste && self.owner.insertion.timer.is_none()
+        })
+    }
+
+    pub fn worker_exit_verified(&self) -> Option<bool> {
+        self.owner.fixture_fault.verified
+    }
+
     pub fn release(&self) -> Result<Instant, &'static str> {
         if !self.owner.fixture_owns_focus() {
             return Err("fixture lost focus before release");
@@ -108,6 +181,57 @@ impl Fixture {
 impl Runtime {
     pub(super) fn fixture_owns_focus(&self) -> bool {
         self.fixture_focus.as_ref().is_none_or(|check| check())
+    }
+
+    pub(super) fn fire_fixture_fault(&mut self, phase: FaultPhase) {
+        if phase == FaultPhase::BeforePaste && std::mem::take(&mut self.fixture_fault.hold_paste) {
+            cancel_timer(&self.run_loop, &mut self.insertion.timer);
+        }
+        if phase == FaultPhase::AfterPaste && std::mem::take(&mut self.fixture_fault.copy_armed) {
+            self.fixture_fault.copy_deadline = self
+                .insertion
+                .pending
+                .as_ref()
+                .and_then(PasteFlow::fixture_restore_deadline);
+        }
+        if self.fixture_fault.armed != Some(phase) {
+            return;
+        }
+        self.fixture_fault.armed = None;
+        self.fixture_fault.fired = Some(phase);
+        if phase == FaultPhase::BeforePaste {
+            // Keep the staged transaction, but no Command-V can race the
+            // actual worker exit. Runtime's normal failure path restores it.
+            cancel_timer(&self.run_loop, &mut self.insertion.timer);
+        } else {
+            self.fixture_fault.expected_deadline = self
+                .insertion
+                .pending
+                .as_ref()
+                .and_then(PasteFlow::fixture_restore_deadline);
+        }
+        self.recognition.task.exit_fixture_child();
+    }
+
+    pub(super) fn record_fixture_recovery(&mut self, error: &AsrTaskError) {
+        let Some(phase) = self.fixture_fault.fired.take() else {
+            return;
+        };
+        let verified = match phase {
+            FaultPhase::BeforePaste => {
+                self.insertion.pending.is_none() && self.insertion.timer.is_none()
+            }
+            FaultPhase::AfterPaste => {
+                self.fixture_fault.expected_deadline.is_some()
+                    && self
+                        .insertion
+                        .pending
+                        .as_ref()
+                        .and_then(PasteFlow::fixture_restore_deadline)
+                        == self.fixture_fault.expected_deadline
+            }
+        };
+        self.fixture_fault.verified = Some(verified && matches!(error, AsrTaskError::Disconnected));
     }
 
     pub(super) fn initialize_gui_fixture(&mut self, paths: ModelPaths) {
