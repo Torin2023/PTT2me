@@ -2,7 +2,7 @@
 
 **[Скачать актуальную Preview-версию и прочитать инструкцию по установке](https://torin2023.github.io/PTT2me/#install)** · [Все выпуски на GitHub](https://github.com/Torin2023/PTT2me/releases)
 
-GitHub помечает как `Latest` последний обычный релиз, а не Preview. Для установки пользуйтесь ссылкой на сайт выше.
+**Текущий Pre-release на GitHub: [PTT2me 2.0.3 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.3).**
 
 PTT2me is a minimal, fully local macOS menu-bar app: hold Fn/Globe, speak,
 release the key, and the recognized text is inserted at the cursor's
