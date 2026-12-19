@@ -165,6 +165,11 @@ impl<I: PasteInsertion> PasteFlow<I> {
         }
     }
 
+    #[cfg(feature = "test-support")]
+    pub(super) fn fixture_restore_deadline(&self) -> Option<Instant> {
+        self.restore_deadline
+    }
+
     pub(super) fn expects_timer(&self, kind: TimerKind) -> bool {
         matches!((self.state, kind),
             (PasteFlowState::AwaitingPaste, TimerKind::PasteCommand(generation))

@@ -445,3 +445,16 @@ fn native_child_reverifies_model_directory_before_backend_initialization() {
         until(|| task.cleanup_complete());
     }
 }
+
+#[test]
+fn owned_idle_child_exit_is_reported_through_the_actual_transport() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("child-log");
+    let mut worker = task("normal", &log);
+    load(&mut worker);
+    let started = pids(&log);
+    assert_eq!(started.len(), 1);
+    worker.exit_fixture_child();
+    assert_eq!(result(&mut worker), Err(AsrTaskError::Disconnected));
+    stop(&mut worker, &log);
+}

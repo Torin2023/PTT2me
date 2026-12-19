@@ -270,6 +270,14 @@ impl Runtime {
             }
             ProbeAdmission::Ready(queued, lease) => (queued, lease),
         };
+        #[cfg(feature = "test-support")]
+        if !self.fixture_owns_focus() {
+            self.handle_paste_outcome(
+                queued.generation,
+                PasteOutcome::PasteFailed(fixture_focus_error()),
+            );
+            return;
+        }
         let started = Instant::now();
         let insertion = text_inserter::begin(&queued.text, queued.append_space);
         performance_diagnostics::log(
@@ -287,6 +295,8 @@ impl Runtime {
                     self,
                 );
                 self.insertion.pending = Some(flow);
+                #[cfg(feature = "test-support")]
+                self.fire_fixture_fault(gui_fixture::FaultPhase::BeforePaste);
                 self.render_updater_menu();
             }
             Err(error) => {
@@ -297,20 +307,53 @@ impl Runtime {
     }
 
     pub(super) fn advance_pending_paste(&mut self, kind: TimerKind) {
+        #[cfg(feature = "test-support")]
+        if matches!(kind, TimerKind::ConfirmPaste(_))
+            && self.fixture_fault.hold_confirmation()
+            && self
+                .insertion
+                .pending
+                .as_ref()
+                .is_some_and(|flow| flow.expects_timer(kind))
+        {
+            // Let the fixture observe the actual fault or new copy before
+            // early confirmation, without moving the original fallback deadline.
+            self.replace_insertion_timer(kind, 5);
+            return;
+        }
         let Some(flow) = self.insertion.take_due(kind) else {
             return;
         };
         cancel_timer(&self.run_loop, &mut self.insertion.timer);
         let generation = flow.generation;
+        #[cfg(feature = "test-support")]
+        if matches!(kind, TimerKind::PasteCommand(_)) && !self.fixture_owns_focus() {
+            let mut flow = flow;
+            let error = flow
+                .restore_without_paste()
+                .err()
+                .unwrap_or_else(fixture_focus_error);
+            self.handle_paste_outcome(generation, PasteOutcome::PasteFailed(error));
+            return;
+        }
         let (pending, outcome) = flow.advance(kind, self);
         self.insertion.pending = pending;
         if let Some(outcome) = outcome {
+            #[cfg(feature = "test-support")]
+            if matches!(outcome, PasteOutcome::Delivered) {
+                self.fire_fixture_fault(gui_fixture::FaultPhase::AfterPaste);
+            }
             self.handle_paste_outcome(generation, outcome);
         }
         self.drain_insertion_queue();
         self.render_updater_menu();
         self.try_orderly_quit();
     }
+}
+
+#[cfg(feature = "test-support")]
+fn fixture_focus_error() -> InsertError {
+    InsertError::accessibility("fixture_lost_focus", None, None)
 }
 
 impl PasteFlowBoundary for Runtime {

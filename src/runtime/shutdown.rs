@@ -150,6 +150,10 @@ impl Runtime {
             tracing::error!(error_category = "asr_shutdown_cleanup_pending");
         }
         if cleaned {
+            #[cfg(feature = "test-support")]
+            if self.fixture_focus.is_some() {
+                return; // The isolated runner owns the report and process exit.
+            }
             let mtm = unsafe { MainThreadMarker::new_unchecked() };
             let application = NSApplication::sharedApplication(mtm);
             unsafe { application.terminate(None) };
@@ -159,7 +163,7 @@ impl Runtime {
     /// One scoped pointee access for the owner-handle shutdown pump. This
     /// function never explicitly pumps callbacks. Native restoration may pump;
     /// the owner-handle caller holds the shared source guard for that interval.
-    fn shutdown_after_run_step(self: Pin<&mut Self>) -> bool {
+    pub(super) fn shutdown_after_run_step(self: Pin<&mut Self>) -> bool {
         let runtime = unsafe { self.get_unchecked_mut() };
         runtime.begin_shutdown();
         runtime.refresh_asr_watchdog();

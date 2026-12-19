@@ -1,3 +1,6 @@
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod gui_fixture;
 mod preflight;
 mod smoke;
 mod timers;
@@ -122,6 +125,15 @@ fn capture_start_allowed(
     *status == AppStatus::Ready && paste_state != Some(PasteFlowState::AwaitingPaste) && !queued
 }
 
+enum RuntimeStartup {
+    Production,
+    #[cfg(feature = "test-support")]
+    GuiFixture {
+        model: ModelPaths,
+        owns_focus: Box<dyn Fn() -> bool>,
+    },
+}
+
 /// Main-thread owner of the reducer and every macOS UI/input component.
 pub struct Runtime {
     controller: AppController,
@@ -153,6 +165,10 @@ pub struct Runtime {
     updater_timer: Option<ScheduledTimer>,
     error_timer: Option<ScheduledTimer>,
     insertion: InsertionRuntime,
+    #[cfg(feature = "test-support")]
+    fixture_focus: Option<Box<dyn Fn() -> bool>>,
+    #[cfg(feature = "test-support")]
+    fixture_fault: gui_fixture::FaultProbe,
     _pin: PhantomPinned,
 }
 
@@ -174,8 +190,16 @@ impl Runtime {
     }
 
     pub(crate) fn start_with_updater_config(
+        mtm: MainThreadMarker,
+        updater_config: Option<UpdaterLaunchConfig>,
+    ) -> Pin<Box<Self>> {
+        Self::start_inner(mtm, updater_config, RuntimeStartup::Production)
+    }
+
+    fn start_inner(
         _mtm: MainThreadMarker,
         updater_config: Option<UpdaterLaunchConfig>,
+        startup: RuntimeStartup,
     ) -> Pin<Box<Self>> {
         // Source allocation fails before any worker is launched. It is not
         // callable until attach after the initialization pointee borrow ends.
@@ -185,10 +209,14 @@ impl Runtime {
         let (menu_sender, menu_commands) = mpsc::channel();
         let asr_preferences = AsrPreferenceController::load(SystemAsrPreferenceStore::standard());
         let asr = AsrTask::spawn_notified(notifier.clone(), asr_preferences.snapshot().active);
-        let (model_preparation_events, model_preparation_worker) =
-            spawn_model_preparation_worker(notifier.clone());
-        let model_preparation =
-            ModelPreparationTask::new(model_preparation_events, model_preparation_worker);
+        let model_preparation = match &startup {
+            RuntimeStartup::Production => {
+                let (events, worker) = spawn_model_preparation_worker(notifier.clone());
+                Some(ModelPreparationTask::new(events, worker))
+            }
+            #[cfg(feature = "test-support")]
+            RuntimeStartup::GuiFixture { .. } => None,
+        };
         let preference_repository = PreferenceRepository::new(SystemPreferenceStore::new());
         let preferences = preference_repository.load();
         let output_preferences = OutputPreferenceController::load(OutputPreferenceRepository::new(
@@ -229,7 +257,7 @@ impl Runtime {
             asr_recovery: AsrRecovery::default(),
             asr_shutdown: AsrShutdown::default(),
             startup: StartupRuntime {
-                model_preparation: Some(model_preparation),
+                model_preparation,
                 permission_migration: None,
                 prepared_model_paths: None,
                 permission_build_identity: None,
@@ -246,6 +274,10 @@ impl Runtime {
             updater_timer: None,
             error_timer: None,
             insertion: InsertionRuntime::new(),
+            #[cfg(feature = "test-support")]
+            fixture_focus: None,
+            #[cfg(feature = "test-support")]
+            fixture_fault: gui_fixture::FaultProbe::default(),
             _pin: PhantomPinned,
         });
 
@@ -262,6 +294,11 @@ impl Runtime {
             .menu
             .render_clipboard_restore_delay(runtime_ref.settings.output.current().restore_delay);
         runtime_ref.initialize_updater();
+        #[cfg(feature = "test-support")]
+        if let RuntimeStartup::GuiFixture { model, owns_focus } = startup {
+            runtime_ref.fixture_focus = Some(owns_focus);
+            runtime_ref.initialize_gui_fixture(model);
+        }
         tracing::info!(
             lifecycle = "started",
             state = status_name(runtime_ref.controller.status())
@@ -427,6 +464,10 @@ impl Runtime {
         let Some(action) = self.menu.take_action() else {
             return false;
         };
+        #[cfg(feature = "test-support")]
+        if self.fixture_focus.is_some() {
+            return true; // Never open system settings from the fixture.
+        }
         match action {
             MenuAction::Quit => self.begin_shutdown(),
             MenuAction::RefreshPermissions => self.refresh_permissions_from_interaction(),
@@ -598,6 +639,10 @@ impl Runtime {
                 self.notifier.notify();
             }
             return;
+        }
+        #[cfg(feature = "test-support")]
+        if self.fixture_focus.is_some() {
+            return; // No preference writes during hosted QA.
         }
         self.handle_preference_command(command);
     }

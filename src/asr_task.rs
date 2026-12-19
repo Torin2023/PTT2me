@@ -215,6 +215,12 @@ impl AsrTask {
     }
 
     #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn exit_fixture_child(&self) {
+        self.supervisor.exit_fixture_child();
+    }
+
+    #[cfg(feature = "test-support")]
     pub fn completions_sent_for_test(&self) -> u64 {
         self.supervisor.completions_sent()
     }
