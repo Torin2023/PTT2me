@@ -1,8 +1,12 @@
 # PTT2me
 
+**[Скачать актуальную Preview-версию и прочитать инструкцию по установке](https://torin2023.github.io/PTT2me/#install)** · [Все выпуски на GitHub](https://github.com/Torin2023/PTT2me/releases)
+
+GitHub помечает как `Latest` последний обычный релиз, а не Preview. Для установки пользуйтесь ссылкой на сайт выше.
+
 PTT2me is a minimal, fully local macOS menu-bar app: hold Fn/Globe, speak,
 release the key, and the recognized text is inserted at the cursor's
-current location. The 2.0.0 source uses the offline Russian–English GigaAM v4
+current location. PTT2me 2.x uses the offline Russian–English GigaAM v4
 RNN-T model. A Full build contains that model for an offline first launch, then keeps the verified copy
 outside the application bundle so later model-free Update builds can reuse it.
 Insertion uses Accessibility to validate the focused field and reject secure
@@ -14,13 +18,13 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 - Apple Silicon (`arm64`) Mac
 - macOS 13 Ventura or newer
 
-The current published version is Preview 2.0.3 with GigaAM v4. The signed
-update channel offers the Full package when your current installation has
-only the v3 model.
+For a first installation, use the Full package from the website. The signed
+update channel also offers Full when an existing installation has only the v3
+model.
 
 Preview 1.4.0 introduced measured Russian WER/CER, an optional faster recognition
 profile, additional native clipboard checks, clearer diagnostics and recovery
-updates. See the [release plan and coverage limits](docs/release/NEXT_PREVIEW.md)
+updates. See the [historical 1.4.0 release plan and coverage limits](docs/release/NEXT_PREVIEW.md)
 and [benchmark methodology](docs/performance.md). The app remains ad-hoc signed,
 without Apple Developer ID or notarization. The trusted Ed25519 update key and
 all update verification remain required.
@@ -109,7 +113,7 @@ The menu contains the trigger controls:
 
 ```text
 ● Готово
-PTT2me 2.0.3
+PTT2me <version>
   Сайт PTT2me
   Справка…
   Проверить обновления
@@ -166,28 +170,16 @@ CPU use for lower measured recognizer latency on the tested Mac; see
 
 `Выйти` terminates the app.
 
-## Published release
+## Downloads and release information
 
-The current public download is the Preview 2.0.3 Full DMG:
-[PTT2me-2.0.3-full-macos-arm64.dmg](https://github.com/Torin2023/PTT2me/releases/download/v2.0.3/PTT2me-2.0.3-full-macos-arm64.dmg)
-(184,213,016 bytes, SHA-256 `1cbe2c759a8bbd2b395d063d87713adce1cc75a2b8ab505ddbec7d4d57f6b188`).
-See the [v2.0.3 release page](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.3)
-for the model-free Update DMG (11,381,264 bytes), signed manifest and checksum files.
+Use the [official installation guide](https://torin2023.github.io/PTT2me/#install)
+to download Full. The [GitHub Releases list](https://github.com/Torin2023/PTT2me/releases)
+contains release notes, checksums, and signed update manifests for each version.
+The Update package does not contain a model and is intended for existing
+installations with the required model already verified.
 
-PTT2me 2.0.3 combines dictation status with update information when needed.
-The version submenu contains the website, offline help and manual update check.
-The fixed GigaAM v4 model and clipboard restoration settings are unchanged.
-The first transition from v3 still uses Full.
-
-Source `c6d6c314f3d39c5aaa48d48cd2be16048caa65b1` (build `202612040651`) passed the automated release
-process, including model smoke and independent verification of the signed
-record and both DMGs. The app is ad-hoc signed, without Developer ID or
-notarization.
-
-Manual testing is not a release or publication requirement. Finder
-replacement, physical Fn/Globe, permission migration, live microphone
-dictation, paste into third-party apps, and the complete updater cycle
-remain unverified end to end.
+Preview builds are ad-hoc signed, without Apple Developer ID or notarization.
+See each release's notes for its automated checks and coverage limits.
 
 ## Build
 
@@ -270,7 +262,7 @@ use Full only. Update is selected only inside an already installed PTT2me.
 The release coordinator requires an explicit stable version, 12-digit UTC
 build, exact clean `HEAD`, model source, committed model manifest, publication
 timestamp, and matching key pair. The private signing key must remain outside
-Git. The currently published package version is 2.0.3.
+Git.
 
 ### Reproducible release gates
 
@@ -338,12 +330,12 @@ execution requires a macOS GUI session with Accessibility and event-posting
 access. Executing it is an optional, separately scoped diagnostic, not a release
 gate. Build-only does not prove successful insertion into real applications.
 
-## Updating (PTT2me 2.0.3)
+## Updating
 
-Preview 1.0.5 cannot discover this release. Versions 1.1.0 and 1.1.1 can check
+Preview 1.0.5 cannot discover newer builds. Versions 1.1.0 and 1.1.1 can check
 the signed stable channel, but their updater cannot download the build that
-contains its fix. Replace any of these versions once with the published 2.0.3
-Full DMG. Starting with 1.1.2, PTT2me can download subsequent signed updates
+contains its fix. Replace any of these versions once with the current Full DMG
+from the [official installation guide](https://torin2023.github.io/PTT2me/#install). Starting with 1.1.2, PTT2me can download subsequent signed updates
 through the flow described below.
 
 - The first automatic manifest request starts no earlier than 60 seconds after
@@ -370,7 +362,7 @@ To install an offered update:
 2. When verification finishes, choose `Открыть DMG и выйти…`.
 3. Replace `PTT2me.app` in `/Applications` through Finder.
 4. If macOS blocks the ad-hoc-signed build, allow only PTT2me with
-   `Открыть всё равно` in Privacy & Security. Do not disable Gatekeeper.
+   `Всё равно открыть` in Privacy & Security. Do not disable Gatekeeper.
 5. Launch the new build and grant Accessibility, Input Monitoring, and
    Microphone again.
 
