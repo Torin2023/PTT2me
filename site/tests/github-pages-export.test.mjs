@@ -160,6 +160,7 @@ test("exports a deployable static site without the server bundle", async () => {
       assert.ok(install.indexOf("macOS заблокирует первую попытку запуска.") >= 0);
       assert.ok(install.indexOf("При дальнейшем использовании больше ничего настраивать не потребуется.") < install.indexOf(expected));
       assert.match(install, /При дальнейшем использовании больше ничего настраивать не потребуется\./);
+      assert.match(install, /После обновления macOS может попросить выдать разрешения заново\./);
       const copy = page.match(/<div class="hero-copy">([\s\S]*?)<div class="hero-actions">/)?.[1] ?? "";
       const privacy = copy.match(/<p class="hero-privacy">([\s\S]*?)<\/p>/)?.[1] ?? "";
       assert.match(privacy, /<strong>Диктовка работает без интернета после установки\.<\/strong>/);

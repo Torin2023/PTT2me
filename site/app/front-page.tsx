@@ -278,6 +278,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <p>
             Когда в меню PTT2me появится статус «Готово», можно диктовать.
             При дальнейшем использовании больше ничего настраивать не потребуется.
+            После обновления macOS может попросить выдать разрешения заново.
           </p>
           <a className="button" href={DOWNLOAD_URL}>
             Скачать PTT2me 2.0.4
