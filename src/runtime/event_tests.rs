@@ -46,9 +46,8 @@ fn bounded_paste_and_open_fences_preserve_busy_prefix_and_later_press() {
                         }
                         if let Some((generation, outcome)) = preflight.take_paste(marker) {
                             assert_eq!(presses, 0);
-                            controller.handle(
-                                outcome.foreground_event(generation, &capture).unwrap(),
-                            );
+                            controller
+                                .handle(outcome.foreground_event(generation, &capture).unwrap());
                         }
                     }
                     HotkeySignal::Pressed => {
@@ -119,18 +118,12 @@ fn assignment_waits_for_bounded_command_prefix_and_keeps_other_lanes_live() {
                         return false;
                     };
                     match command {
-                        MenuCommand::BeginTriggerAssignment { epoch } => {
-                            assignment.begin(epoch)
-                        }
+                        MenuCommand::BeginTriggerAssignment { epoch } => assignment.begin(epoch),
                         MenuCommand::Boundary(id) if id == marker => {
                             let (_, signal) = preflight.assignment.take().unwrap();
-                            if let HotkeySignal::AssignmentSelected { trigger, epoch } = signal
-                            {
-                                accepted = assignment.accept_selection(
-                                    trigger,
-                                    epoch,
-                                    &AppStatus::Ready,
-                                );
+                            if let HotkeySignal::AssignmentSelected { trigger, epoch } = signal {
+                                accepted =
+                                    assignment.accept_selection(trigger, epoch, &AppStatus::Ready);
                             }
                         }
                         _ => {}

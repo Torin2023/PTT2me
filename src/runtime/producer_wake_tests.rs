@@ -82,9 +82,8 @@ fn model_and_migration_success_or_panic_are_observed_without_periodic_poll() {
 
         let source = EventSource::new(CFRunLoop::get_current());
         let (release, blocked) = mpsc::channel();
-        let paths = ModelPaths::from_verified_directory(std::path::Path::new(
-            "/synthetic-unused-model",
-        ));
+        let paths =
+            ModelPaths::from_verified_directory(std::path::Path::new("/synthetic-unused-model"));
         let (events, worker) = spawn_permission_migration_notified(
             paths,
             move || {
