@@ -4,7 +4,7 @@ import { access } from "node:fs/promises";
 import test from "node:test";
 
 const root = new URL("../", import.meta.url);
-const currentDownload = "https://github.com/Torin2023/PTT2me/releases/download/v3.0.0/PTT2me-3.0.0-full-macos-arm64.dmg";
+const currentDownload = "https://github.com/Torin2023/PTT2me/releases/download/v3.0.1/PTT2me-3.0.1-full-macos-arm64.dmg";
 const compatibleDownload = "https://github.com/Torin2023/PTT2me/releases/download/v2.0.4/PTT2me-2.0.4-full-macos-arm64.dmg";
 
 async function renderHome() {
@@ -33,9 +33,9 @@ test("introduces Russian and English dictation, links to the current download an
   assert.match(html, /не хранит историю диктовок/);
   assert.match(html, /М1 и новее|M1 и новее/);
   assert.match(html, /macOS 15\+/);
-  assert.match(html, /class="preview-badge">Preview 3\.0\.0<\/span>/);
+  assert.match(html, /class="preview-badge">Preview 3\.0\.1<\/span>/);
   assert.ok(html.includes(currentDownload));
-  assert.match(html, /Скачать PTT2me 3\.0\.0/);
+  assert.match(html, /Скачать PTT2me 3\.0\.1/);
   assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/v(?:1\.0\.[234]|1\.4\.0)\b/);
   for (const target of ["how", "new", "install", "updates"]) {
     assert.match(html, new RegExp(`href="#${target}"`));
@@ -54,7 +54,7 @@ test("explains installation, macOS permission prompts and the old-version update
   assert.match(html, /«Проверить обновления»/);
   assert.match(html, /«Скачать обновление…»/);
   assert.match(html, /«Открыть DMG и выйти…»/);
-  assert.match(html, /После запуска выдайте разрешения заново/);
+  assert.match(html, /Если macOS снова запросит разрешения, выдайте их/);
   assert.match(html, /Если у вас версия 1\.0\.5, 1\.1\.0 или 1\.1\.1/);
   assert.match(html, /скачайте полную сборку для вашей версии macOS/);
   assert.match(html, /Встроенное обновление в этих версиях не сработает/);
@@ -64,13 +64,13 @@ test("keeps technical details off the product page and links to the published re
   const html = await renderHome();
   const withoutInstall = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<section[^>]*id="install"[\s\S]*?<\/section>/, "");
   assert.doesNotMatch(withoutInstall, /Developer ID/);
-  assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/tag\/v3\.0\.0/);
+  assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/tag\/v3\.0\.1/);
   assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/blob\/main\/README\.md/);
   assert.doesNotMatch(
     html,
     /SHA-256|RNN-T|contenteditable|Command-V|tccutil|PermissionsResetForBuild|~\/Library\//i,
   );
-  assert.doesNotMatch(html, /releases\/download\/v3\.0\.0\/[^"']+\.sha256/);
+  assert.doesNotMatch(html, /releases\/download\/v3\.0\.1\/[^"']+\.sha256/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);
 });
 
@@ -83,11 +83,11 @@ test("describes only the published PTT2me menu", async () => {
   assert.match(html, /href="#menu"/);
   const guide = html.match(/<section[^>]*id="menu"[\s\S]*?<\/section>/)?.[0] ?? "";
   assert.match(guide, /Как пользоваться меню/);
-  assert.match(guide, /пункты опубликованной версии 3\.0\.0/);
+  assert.match(guide, /пункты опубликованной версии 3\.0\.1/);
   for (const label of [
     "Статус и версия",
     "Готово, Запись…, Распознавание…",
-    "PTT2me 3.0.0",
+    "PTT2me 3.0.1",
     "Сайт PTT2me",
     "Справка…",
     "Клавиша активации",
@@ -128,27 +128,29 @@ test("describes only the published PTT2me menu", async () => {
   assert.doesNotMatch(html, /Готовится|пока нет в опубликованной версии/i);
 });
 
-test("announces the macOS 15 release and retains the 2.0.3 menu guide in both themes", async () => {
+test("announces the new updater window while retaining the older macOS path in both themes", async () => {
   for (const path of ["/", "/new/"]) {
     const response = await renderWorker(root, path);
     assert.equal(response.status, 200);
     const html = await response.text();
     const releaseNotes = html.match(/<section[^>]*id="new"[\s\S]*?<\/section>/)?.[0] ?? "";
-    assert.match(releaseNotes, /Версия 3\.0\.0/);
-    assert.match(releaseNotes, /Обновили движок распознавания и компоненты для работы со звуком и macOS/);
+    assert.match(releaseNotes, /Версия 3\.0\.1/);
+    assert.match(releaseNotes, /После ручной проверки результат сразу виден в отдельном окне/);
     assert.match(releaseNotes, /Модель GigaAM v4 и привычные настройки диктовки не изменились/);
-    assert.match(releaseNotes, /В меню с версии 2\.0\.3/);
+    assert.match(releaseNotes, /процент загрузки и проверку файла/);
     assert.match(releaseNotes, /Всё важное в одной строке/);
     assert.match(releaseNotes, /Проверка обновлений в подменю версии/);
     const guide = html.match(/<section[^>]*id="menu"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(guide, /Нажмите на строку с названием и версией/);
-    assert.match(guide, /PTT2me 3\.0\.0/);
+    assert.match(guide, /PTT2me 3\.0\.1/);
     assert.match(html, /Начиная с 2\.0\.3 нажмите на строку с версией/);
     assert.match(guide, /Справка….*Интернет не нужен/);
     const downloadLinks = [...html.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]);
     assert.deepEqual(downloadLinks, [currentDownload, compatibleDownload]);
     assert.match(html, /href="#compatibility-macos-13-14">совместимую версию 2\.0\.4/);
     assert.match(html, /Скачать PTT2me 2\.0\.4 для macOS 13 или 14/);
+    assert.match(html, /если уже установлена 2\.0\.4, переустанавливать её не нужно/);
+    assert.match(html, /Окно обновления…/);
     assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/v2\.0\.[0123]\b/);
   }
 });
@@ -160,6 +162,9 @@ test("puts first-launch instructions before both full downloads in both themes",
     const html = await response.text();
     const install = html.match(/<section[^>]*id="install"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(install, /macOS 15 Sequoia или новее/);
+      const compatibilityStart = install.indexOf('id="compatibility-macos-13-14"');
+      assert.ok(compatibilityStart >= 0 && compatibilityStart < install.indexOf("macOS заблокирует первую попытку запуска."));
+      assert.ok(compatibilityStart < install.indexOf("Откройте скачанный DMG"));
     assert.ok(install.includes(currentDownload), `${path}: missing current Full download`);
     assert.ok(install.indexOf(compatibleDownload) > install.indexOf(currentDownload), `${path}: missing or misplaced compatible Full download`);
     const beforeDownload = install.slice(0, install.indexOf(currentDownload));

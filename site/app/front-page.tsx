@@ -2,7 +2,7 @@ import LightDemo from "./light-demo";
 import SiteDesignSwitch from "./site-design-switch";
 import MenuGuide from "./menu-guide";
 
-const VERSION = "3.0.0";
+const VERSION = "3.0.1";
 const COMPATIBLE_VERSION = "2.0.4";
 const REPOSITORY_URL = "https://github.com/Torin2023/PTT2me";
 const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v${VERSION}`;
@@ -186,13 +186,14 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <div>
             <h2 id="new-title">Что нового</h2>
             <p className="menu-guide-intro">
-              Обновили движок распознавания и компоненты для работы со звуком и macOS.
+              После ручной проверки результат сразу виден в отдельном окне.
+              PTT2me показывает размер обновления, процент загрузки и проверку файла.
               Модель GigaAM v4 и привычные настройки диктовки не изменились.
               Для этой версии нужна macOS 15 Sequoia или новее.
             </p>
           </div>
         </div>
-        <p className="eyebrow">В меню с версии 2.0.3</p>
+        <p className="eyebrow">Проверка и установка</p>
         <div className="update-cards">
           <article>
             <h3>Всё важное в одной строке</h3>
@@ -205,7 +206,8 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
             <h3>Проверка обновлений в подменю версии</h3>
             <p>
               Нажмите строку с названием и версией PTT2me. Там находятся сайт,
-              офлайн-справка и пункт «Проверить обновления».
+              офлайн-справка и пункт «Проверить обновления». Загрузка начнётся
+              только по кнопке «Скачать». Фоновая проверка не открывает окно.
             </p>
           </article>
         </div>
@@ -241,7 +243,10 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
         <div className="install-copy">
           <p className="eyebrow">Первый запуск</p>
           <h2 id="install-title">Установите PTT2me</h2>
-          <p>Для Mac с чипом Apple (M1 и новее) и macOS 15 Sequoia или новее.</p>
+          <p id="compatibility-macos-13-14">
+            Для Mac с чипом Apple (M1 и новее): macOS 15 Sequoia или новее — PTT2me {VERSION} Preview;
+            macOS 13 или 14 — PTT2me {COMPATIBLE_VERSION} Preview. Обе полные сборки ниже, после инструкции.
+          </p>
           <p>
             <strong>macOS заблокирует первую попытку запуска.</strong>{" "}
             У Preview-версии нет подписи Developer ID, поэтому macOS не сможет
@@ -285,7 +290,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
             {`Скачать PTT2me ${VERSION}`}
             <span aria-hidden="true">↘</span>
           </a>
-          <p id="compatibility-macos-13-14">
+          <p>
             <a href={fullDownload(COMPATIBLE_VERSION)}><u>{`Скачать PTT2me ${COMPATIBLE_VERSION} для macOS 13 или 14`}</u></a>.
             Полная сборка для Mac с чипом Apple.
           </p>
@@ -327,17 +332,23 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
         <div className="update-flow">
           <p>Если переходите с версии 1.x, выберите полную сборку: в ней уже есть всё для диктовки.</p>
           <p>
-            На macOS 13 или 14 используйте <a href="#compatibility-macos-13-14">совместимую версию 2.0.4</a>.
+            <strong>На macOS 13 или 14:</strong> если уже установлена 2.0.4, переустанавливать её не нужно.
+            Если установлена более старая версия, закройте PTT2me и установите <a href="#compatibility-macos-13-14">совместимую версию 2.0.4</a> вручную.
+            Встроенная проверка может сообщить, что обновлению нужна macOS 15, но не предложит 2.0.4.
           </p>
+          <p><strong>На macOS 15 и новее:</strong></p>
           <ol>
             <li>
               Начиная с 2.0.3 нажмите на строку с версией и выберите «Проверить обновления».
               В предыдущих версиях этот пункт находится в основном меню.
             </li>
-            <li>Если доступна новая версия, выберите «Скачать обновление…».</li>
+            <li>
+              Если доступна новая версия, выберите «Скачать». В выпусках до 3.0.1
+              откройте меню ещё раз и выберите «Скачать обновление…».
+            </li>
             <li>
               Выберите «Открыть DMG и выйти…» и замените PTT2me в папке
-              «Программы». После запуска выдайте разрешения заново.
+              «Программы». Если macOS снова запросит разрешения, выдайте их.
             </li>
           </ol>
           <p className="update-legacy">

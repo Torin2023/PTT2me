@@ -2,7 +2,7 @@
 
 **[Скачать актуальную Preview-версию и прочитать инструкцию по установке](https://torin2023.github.io/PTT2me/#install)** · [Все выпуски на GitHub](https://github.com/Torin2023/PTT2me/releases)
 
-**Текущий Pre-release на GitHub: [PTT2me 3.0.0 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v3.0.0).**
+**Текущий Pre-release на GitHub: [PTT2me 3.0.1 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v3.0.1).**
 
 PTT2me is a minimal, fully local macOS menu-bar app: hold Fn/Globe, speak,
 release the key, and the recognized text is inserted at the cursor's
@@ -16,7 +16,7 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 ## Requirements and workflow
 
 - Apple Silicon (`arm64`) Mac
-- macOS 15 Sequoia or newer for PTT2me 3.0.0 Preview
+- macOS 15 Sequoia or newer for PTT2me 3.0.1 Preview
 - [Download PTT2me 2.0.4 Preview (Full)](https://github.com/Torin2023/PTT2me/releases/download/v2.0.4/PTT2me-2.0.4-full-macos-arm64.dmg) for macOS 13 or 14 on Apple Silicon
 
 For a first installation, use the Full package from the website. The signed
@@ -344,21 +344,24 @@ the verified candidate. Building the fixture alone does not test insertion.
 Preview 1.0.5 cannot discover newer builds. Versions 1.1.0 and 1.1.1 can check
 the signed stable channel, but their updater cannot download the build that
 contains its fix. Use the [official installation guide](https://torin2023.github.io/PTT2me/#install)
-to choose the Full DMG for your macOS: 3.0.0 Preview on macOS 15 or later, or
+to choose the Full DMG for your macOS: 3.0.1 Preview on macOS 15 or later, or
 2.0.4 Preview on macOS 13 and 14. Replace the old app in Applications once.
 Starting with 1.1.2, PTT2me can download subsequent signed updates through the
 flow described below.
 
 - The first automatic manifest request starts no earlier than 60 seconds after
   launch. Later automatic requests run no more than once per 24 hours.
-  `Проверить обновления` in the version submenu bypasses the interval.
+  `Проверить обновления` in the version submenu bypasses the interval and
+  opens an update window. Automatic checks never open that window.
 - The signed release record is requested from GitHub Pages without a user,
   device, or telemetry identifier. The endpoint is
   `https://torin2023.github.io/PTT2me/channels/stable.json`. A previously
   verified record may be shown from cache after restart.
 - A check never downloads or installs a DMG. Download starts only when the user
-  chooses `Скачать обновление <version>…`; bytes come from GitHub Release and
-  are verified before use.
+  chooses `Скачать` in the update window or the download action in the
+  menu. The progress percentage is based on the signed size. Closing the
+  window does not stop the download; the installer is offered only after
+  verification.
 - A fresh installation always uses Full. The running app selects the
   model-free Update only after verifying the exact external model at
   `~/Library/Application Support/PTT2me/models/gigaam-v4-rnnt-v1/`.
@@ -369,13 +372,12 @@ flow described below.
 
 To install an offered update:
 
-1. Choose `Скачать обновление <version>…`.
+1. Choose `Скачать` in the update window. On older builds, use the menu’s download action.
 2. When verification finishes, choose `Открыть DMG и выйти…`.
 3. Replace `PTT2me.app` in `/Applications` through Finder.
 4. If macOS blocks the ad-hoc-signed build, allow only PTT2me with
    `Всё равно открыть` in Privacy & Security. Do not disable Gatekeeper.
-5. Launch the new build and grant Accessibility, Input Monitoring, and
-   Microphone again.
+5. Launch the new build and regrant permissions if PTT2me or macOS asks.
 
 ## Permissions and launch
 
