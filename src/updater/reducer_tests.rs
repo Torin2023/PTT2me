@@ -1395,7 +1395,7 @@ fn only_one_async_operation_can_be_active() {
     assert!(updater.handle(UpdaterEvent::DownloadRequested).is_empty());
 }
 
-fn verified_release() -> VerifiedRelease {
+pub(super) fn verified_release() -> VerifiedRelease {
     let (bytes, key) = manifest(
         "1.0.6",
         202608011200,

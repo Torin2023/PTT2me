@@ -1266,6 +1266,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "rtrb",
+ "rustls",
  "semver",
  "serde",
  "serde_json",
