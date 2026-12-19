@@ -456,6 +456,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn published_release_records_keep_their_signature_and_original_macos_floor() {
+        let key: [u8; 32] = STANDARD
+            .decode(include_str!("../updates/public-key.txt").trim())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let releases: [(&str, &[u8], &str); 2] = [
+            (
+                "1.4.0",
+                include_bytes!("../updates/releases/1.4.0.json"),
+                "gigaam-v3-rnnt-v1",
+            ),
+            (
+                "2.0.4",
+                include_bytes!("../updates/releases/2.0.4.json"),
+                "gigaam-v4-rnnt-v1",
+            ),
+        ];
+        for (version, envelope, model) in releases {
+            let release = verify_envelope(envelope, &key).unwrap();
+            assert_eq!(release.version.to_string(), version);
+            assert_eq!(release.minimum_macos.to_string(), "13.0");
+            assert_eq!(release.required_model.id, model);
+        }
+    }
+
+    #[test]
     fn literal_signed_fixture_exposes_both_artifacts_and_required_model() {
         let release = valid_release();
 
