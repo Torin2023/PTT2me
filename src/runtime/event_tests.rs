@@ -15,11 +15,13 @@ fn bounded_paste_and_open_fences_preserve_busy_prefix_and_later_press() {
     controller.handle(AppEvent::TriggerReleased { short: false });
     let mut capture = DictationCapture::default();
     capture.begin();
-    capture.phase = CapturePhase::Inserting;
+    let generation = capture.expect_preparation().unwrap();
+    assert!(capture.accept(generation, &AppStatus::Recognizing));
+    assert!(capture.accept_recognition(Some(generation)));
     let mut preflight = HotkeyPreflight::default();
     let paste = preflight.marker();
     let open = preflight.marker();
-    preflight.paste = Some((paste, capture.generation, PasteOutcome::Delivered));
+    preflight.paste = Some((paste, capture.generation(), PasteOutcome::Delivered));
     preflight.open = Some((open, UpdaterState::Current));
     let mut hotkeys = VecDeque::from(vec![HotkeySignal::Pressed; 70]);
     hotkeys.push_back(HotkeySignal::Boundary(open));

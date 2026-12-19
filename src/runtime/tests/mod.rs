@@ -928,7 +928,7 @@ fn inserting_capture() -> super::DictationCapture {
 fn paste_delivery_opens_next_capture_before_restore() {
     let mut controller = recognizing_controller();
     let mut capture = inserting_capture();
-    let generation = capture.generation;
+    let generation = capture.generation();
     let mut timers = TestPasteTimers::default();
     let mut flow = PasteFlow::begin(
         generation,
@@ -1043,7 +1043,7 @@ fn overlapping_phrases_at_exact_gaps_park_one_result_until_restore() {
     for gap_ms in [0, 100, 500, 1_000] {
         let mut controller = recognizing_controller();
         let mut capture = inserting_capture();
-        let first = capture.generation;
+        let first = capture.generation();
         let mut timers = TestPasteTimers::default();
         let mut flow = PasteFlow::begin(
             first,
@@ -1074,7 +1074,7 @@ fn overlapping_phrases_at_exact_gaps_park_one_result_until_restore() {
             vec![Effect::StartCapture]
         );
         capture.begin();
-        let second = capture.generation;
+        let second = capture.generation();
         assert_eq!(
             controller.handle(AppEvent::TriggerReleased { short: false }),
             vec![Effect::FinishCaptureAfter { delay_ms: 180 }]
@@ -1123,7 +1123,7 @@ fn overlapping_phrases_at_exact_gaps_park_one_result_until_restore() {
                 .unwrap();
             apply_paste_outcome(&mut controller, &mut capture, first, restored);
             assert_eq!(controller.status(), &AppStatus::Recognizing);
-            assert_eq!(capture.generation, second);
+            assert_eq!(capture.generation(), second);
         }
         assert!(flow.is_finished());
         drop(flow);
@@ -1161,7 +1161,7 @@ fn old_restore_failure_preserves_new_recording_preparation_asr_and_queued_text()
     ] {
         let mut controller = recognizing_controller();
         let mut capture = inserting_capture();
-        let old = capture.generation;
+        let old = capture.generation();
         apply_paste_outcome(
             &mut controller,
             &mut capture,
@@ -1170,7 +1170,7 @@ fn old_restore_failure_preserves_new_recording_preparation_asr_and_queued_text()
         );
         controller.handle(AppEvent::TriggerPressed);
         capture.begin();
-        let generation = capture.generation;
+        let generation = capture.generation();
         if phase != super::CapturePhase::Recording {
             controller.handle(AppEvent::TriggerReleased { short: false });
             capture.expect_preparation();
@@ -1200,8 +1200,8 @@ fn old_restore_failure_preserves_new_recording_preparation_asr_and_queued_text()
             super::PasteOutcome::Restored(Err(InsertError::PasteboardRestore)),
         );
         assert_eq!(controller.status(), &before);
-        assert_eq!(capture.generation, generation);
-        assert!(capture.phase == phase);
+        assert_eq!(capture.generation(), generation);
+        assert!(capture.phase() == &phase);
         queue.discard_unless_current(&capture, controller.status());
         if phase == super::CapturePhase::Inserting {
             assert_eq!(
@@ -1228,7 +1228,7 @@ fn old_restore_cannot_replace_new_empty_failed_or_cancelled_cycle() {
     ] {
         let mut controller = recognizing_controller();
         let mut capture = inserting_capture();
-        let old = capture.generation;
+        let old = capture.generation();
         apply_paste_outcome(
             &mut controller,
             &mut capture,
@@ -1249,7 +1249,7 @@ fn old_restore_cannot_replace_new_empty_failed_or_cancelled_cycle() {
         );
         capture.abandon_unless_active(controller.status());
         let before = controller.status().clone();
-        let generation = capture.generation;
+        let generation = capture.generation();
         for result in [Ok(()), Err(InsertError::PasteboardRestore)] {
             apply_paste_outcome(
                 &mut controller,
@@ -1258,7 +1258,7 @@ fn old_restore_cannot_replace_new_empty_failed_or_cancelled_cycle() {
                 super::PasteOutcome::Restored(result),
             );
             assert_eq!(controller.status(), &before);
-            assert_eq!(capture.generation, generation);
+            assert_eq!(capture.generation(), generation);
         }
     }
 }
@@ -1267,7 +1267,7 @@ fn old_restore_cannot_replace_new_empty_failed_or_cancelled_cycle() {
 fn latest_idle_restore_failure_is_visible_without_replaying_delivered_text() {
     let mut controller = recognizing_controller();
     let mut capture = inserting_capture();
-    let generation = capture.generation;
+    let generation = capture.generation();
     apply_paste_outcome(
         &mut controller,
         &mut capture,
@@ -1305,7 +1305,7 @@ fn restore_warning_does_not_override_non_ready_foreground_states() {
     ] {
         let mut controller = recognizing_controller();
         let mut capture = inserting_capture();
-        let generation = capture.generation;
+        let generation = capture.generation();
         apply_paste_outcome(
             &mut controller,
             &mut capture,
@@ -1329,7 +1329,7 @@ fn queued_text_is_discarded_on_invalidation_and_never_revived_after_reload() {
     let mut capture = inserting_capture();
     let mut queue = super::InsertionQueue::default();
     assert!(queue.park(super::QueuedInsertion {
-        generation: capture.generation,
+        generation: capture.generation(),
         text: "synthetic cancelled".into(),
         append_space: false
     }));
@@ -1373,7 +1373,7 @@ fn shutdown_restores_each_clipboard_phase_without_pasting_queued_text() {
         let mut capture = inserting_capture();
         let mut queue = super::InsertionQueue::default();
         queue.park(super::QueuedInsertion {
-            generation: capture.generation,
+            generation: capture.generation(),
             text: "synthetic pending".into(),
             append_space: false,
         });
@@ -1758,7 +1758,7 @@ fn preparation_retry_respects_cancelled_generation_and_existing_paste() {
     let mut capture = inserting_capture();
     let mut queue = super::InsertionQueue::default();
     assert!(queue.park(super::QueuedInsertion {
-        generation: capture.generation,
+        generation: capture.generation(),
         text: "draft".into(),
         append_space: false
     }));

@@ -1,3 +1,5 @@
+mod dictation;
+use dictation::{CapturePhase, DictationCapture};
 mod scheduling;
 use scheduling::{asr_wake_deadline, drain_event_lanes, PermissionRetry};
 #[cfg(test)]
@@ -594,15 +596,15 @@ enum PasteOutcome {
 impl PasteOutcome {
     fn foreground_event(&self, generation: u64, capture: &DictationCapture) -> Option<AppEvent> {
         match self {
-            Self::Delivered if generation == capture.generation => {
+            Self::Delivered if generation == capture.generation() => {
                 Some(AppEvent::PasteFinished(Ok(())))
             }
-            Self::PasteFailed(error) if generation == capture.generation => {
+            Self::PasteFailed(error) if generation == capture.generation() => {
                 Some(AppEvent::PasteFinished(Err(*error)))
             }
             Self::Restored(Err(_))
-                if generation == capture.latest_started_generation
-                    && capture.phase == CapturePhase::Inactive =>
+                if generation == capture.latest_started_generation()
+                    && capture.phase() == &CapturePhase::Inactive =>
             {
                 Some(AppEvent::ClipboardRestoreFailed)
             }
@@ -756,8 +758,8 @@ impl InsertionQueue {
 
     fn discard_unless_current(&mut self, capture: &DictationCapture, status: &AppStatus) {
         if self.0.as_ref().is_some_and(|queued| {
-            queued.generation != capture.generation
-                || capture.phase != CapturePhase::Inserting
+            queued.generation != capture.generation()
+                || capture.phase() != &CapturePhase::Inserting
                 || *status != AppStatus::Recognizing
         }) {
             self.0 = None;
@@ -937,76 +939,6 @@ impl HotkeyPreflight {
             .checked_add(1)
             .expect("hotkey boundary identity exhausted");
         self.next
-    }
-}
-
-#[derive(Default, PartialEq, Eq)]
-enum CapturePhase {
-    #[default]
-    Inactive,
-    Recording,
-    Preparing,
-    Submitted,
-    Inserting,
-}
-
-/// Dictation identity survives controller status changes. Recognizing alone is
-/// insufficient: a later dictation can have the same status as a cancelled one.
-#[derive(Default)]
-struct DictationCapture {
-    generation: u64,
-    latest_started_generation: u64,
-    phase: CapturePhase,
-}
-
-impl DictationCapture {
-    fn begin(&mut self) {
-        self.abandon();
-        self.latest_started_generation = self.generation;
-        self.phase = CapturePhase::Recording;
-    }
-
-    fn abandon(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
-        self.phase = CapturePhase::Inactive;
-    }
-
-    fn abandon_unless_active(&mut self, status: &AppStatus) -> bool {
-        if self.phase != CapturePhase::Inactive
-            && !matches!(status, AppStatus::Recording | AppStatus::Recognizing)
-        {
-            self.abandon();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn accept_recognition(&mut self, generation: Option<u64>) -> bool {
-        if generation != Some(self.generation) || self.phase != CapturePhase::Submitted {
-            return false;
-        }
-        self.phase = CapturePhase::Inserting;
-        true
-    }
-
-    fn expect_preparation(&mut self) -> Option<u64> {
-        if self.phase != CapturePhase::Recording {
-            return None;
-        }
-        self.phase = CapturePhase::Preparing;
-        Some(self.generation)
-    }
-
-    fn accept(&mut self, generation: u64, status: &AppStatus) -> bool {
-        if self.phase != CapturePhase::Preparing
-            || self.generation != generation
-            || *status != AppStatus::Recognizing
-        {
-            return false;
-        }
-        self.phase = CapturePhase::Submitted;
-        true
     }
 }
 
@@ -2140,7 +2072,7 @@ impl Runtime {
             .preflight
             .paste
             .as_ref()
-            .is_some_and(|(_, generation, _)| *generation != self.dictation_capture.generation)
+            .is_some_and(|(_, generation, _)| *generation != self.dictation_capture.generation())
         {
             self.preflight.paste = None;
             self.preflight.restored = None;
@@ -2232,7 +2164,7 @@ impl Runtime {
                 }
             }
             Effect::Recognize(samples) => {
-                self.asr_generation = Some(self.dictation_capture.generation);
+                self.asr_generation = Some(self.dictation_capture.generation());
                 tracing::debug!(
                     sample_count = samples.len(),
                     lifecycle = "recognition_started"
@@ -2246,7 +2178,7 @@ impl Runtime {
             }
             Effect::InsertText(text) => {
                 let queued = QueuedInsertion {
-                    generation: self.dictation_capture.generation,
+                    generation: self.dictation_capture.generation(),
                     text,
                     append_space: self.output_preferences.current().append_space,
                 };
