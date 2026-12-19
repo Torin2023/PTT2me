@@ -71,6 +71,30 @@ require_exact_arm64() {
         fail "$relative architectures must be exactly arm64 (found: $architectures)"
 }
 
+# The executable and plist agree on the release floor; bundled native code
+# may support older macOS, but must not require a newer version.
+require_macos_minimum() {
+    local path="$1" policy="$2"
+    local relative="${path#"$APP_PATH"/}"
+    local output minimum
+    output="$(otool -arch arm64 -l "$path" 2>/dev/null)" ||
+        fail "could not inspect macOS deployment target for $relative"
+    minimum="$(printf '%s\n' "$output" | awk '
+        $1 == "cmd" { command = $2; platform = "" }
+        command == "LC_BUILD_VERSION" && $1 == "platform" { platform = $2 }
+        command == "LC_BUILD_VERSION" && $1 == "minos" && (platform == "1" || platform == "macos") { print $2 }
+        command == "LC_VERSION_MIN_MACOSX" && $1 == "version" { print $2 }
+    ')"
+    [[ "$minimum" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] ||
+        fail "$relative does not declare a single macOS deployment target"
+    awk -v minimum="$minimum" -v policy="$policy" 'BEGIN {
+        split(minimum, v, ".")
+        if (v[1] == 15 && v[2] == 0 && v[3] == 0) exit 0
+        if (policy == "at-most" && v[1] < 15) exit 0
+        exit 1
+    }' || fail "$relative deployment target $minimum must be $policy macOS 15.0"
+}
+
 assert_plist() {
     local key="$1"
     local expected="$2"
@@ -222,7 +246,7 @@ assert_plist CFBundleIconFile PTT2me.icns
 assert_plist CFBundleShortVersionString "$EXPECTED_VERSION"
 assert_plist PTT2meDistributionVariant "$VARIANT"
 assert_plist LSUIElement true
-assert_plist LSMinimumSystemVersion 13.0
+assert_plist LSMinimumSystemVersion 15.0
 
 BUILD_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" 2>/dev/null) ||
     fail "missing Info.plist key CFBundleVersion"
@@ -237,6 +261,10 @@ SOURCE_COMMIT=$(/usr/libexec/PlistBuddy -c "Print :PTT2meSourceCommit" "$PLIST" 
     fail "missing Info.plist key PTT2meSourceCommit"
 [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
     fail "Info.plist PTT2meSourceCommit must be 40 lowercase hexadecimal characters"
+
+require_macos_minimum "$EXECUTABLE" exactly
+require_macos_minimum "$SHERPA_DYLIB" at-most
+require_macos_minimum "$ONNX_DYLIB" at-most
 
 require_dylib_id "$SHERPA_DYLIB" "@rpath/libsherpa-onnx-c-api.dylib"
 require_dylib_id "$ONNX_DYLIB" "@rpath/libonnxruntime.1.17.1.dylib"

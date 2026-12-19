@@ -3,7 +3,7 @@
 ## Назначение и платформа
 
 PTT2me — локальное menu-bar приложение для голосового ввода. Код написан на
-Rust и поддерживает только Apple Silicon (`aarch64-apple-darwin`) с macOS 13+.
+Rust и поддерживает только Apple Silicon (`aarch64-apple-darwin`) с macOS 15+.
 Linux-окружение Codex Cloud предназначено для редактирования, форматирования,
 статического анализа и подготовки Pull Request. Запуск приложения, полный
 набор тестов и release gate выполняются на macOS.
@@ -51,7 +51,7 @@ bash scripts/cloud-setup.sh
 ```
 
 Скрипт устанавливает точный toolchain из `rust-toolchain.toml`, `rustfmt`,
-Clippy, target `aarch64-apple-darwin`, `cargo-audit 0.22.2` и загружает
+Clippy, target `aarch64-apple-darwin`, `cargo-audit 0.23.0` и загружает
 зависимости строго по `Cargo.lock`. Секреты для разработки и CI не нужны.
 
 Codex Cloud environment должен использовать setup command

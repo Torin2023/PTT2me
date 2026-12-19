@@ -1,4 +1,4 @@
-name: Isolated Runtime fixture preflight
+name: Isolated Runtime fixture
 
 on:
   pull_request:
@@ -8,6 +8,11 @@ on:
       - 'scripts/test-runtime-gui.sh'
       - 'src/runtime/gui_fixture.rs'
   workflow_dispatch:
+    inputs:
+      run_gigaam:
+        description: Run the end-to-end test with the exact production GigaAM model
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,3 +39,50 @@ jobs:
           sw_vers
           uname -m
           bash scripts/test-runtime-gui.sh --preflight
+      - name: Verify the public archive and run the isolated fixture with GigaAM
+        if: github.event_name == 'workflow_dispatch' && inputs.run_gigaam
+        env:
+          PTT2ME_RUNTIME_FIXTURE_CONSENT: 'yes'
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/ptt2me-runtime-input.XXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          archive="$scratch/model.tar.bz2"
+          bundle=sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+            --max-time 240 --max-filesize 300000000 \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$bundle.tar.bz2" \
+            -o "$archive"
+          printf '%s  %s\n' e4221f872c942dd8b552df3c855eb7a7a01ab11893a0aceae7578bef2b5b2b23 "$archive" | shasum -a 256 --check
+          export PTT2ME_RUNTIME_FIXTURE_MODEL="$scratch/model"
+          export PTT2ME_RUNTIME_FIXTURE_CORPUS="$scratch/corpus/pair-01-04.json"
+          python3 -B - "$archive" "$bundle" "$scratch" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import runpy
+          import shutil
+          import sys
+          import tarfile
+
+          archive, bundle, scratch = sys.argv[1:]
+          root = pathlib.Path(scratch)
+          model = root / "model"
+          model.mkdir(mode=0o700)
+          with tarfile.open(archive, "r:bz2") as tar:
+              for filename in ("encoder.int8.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"):
+                  members = [entry for entry in tar.getmembers()
+                             if entry.name in (f"{bundle}/{filename}", f"./{bundle}/{filename}")]
+                  if len(members) != 1 or not members[0].isfile():
+                      raise SystemExit(f"Missing or nonregular model input: {filename}")
+                  with tar.extractfile(members[0]) as src, (model / filename).open("xb") as dst:
+                      shutil.copyfileobj(src, dst)
+          generated = root / "corpus"
+          runpy.run_path("scripts/make-runtime-corpus.py")["generate"](generated)
+          rows = json.loads((generated / "manifest.json").read_text())
+          pair = (json.dumps([rows[0], rows[3]], ensure_ascii=False, indent=2) + "\n").encode()
+          if hashlib.sha256(pair).hexdigest() != "41bfb9e77e11fe47dd19ced418bc599d46fa0bb7a8a1dd0258e79f0a64b94f16":
+              raise SystemExit("Generated pair did not match the baseline digest")
+          (generated / "pair-01-04.json").write_bytes(pair)
+          PY
+          bash scripts/test-runtime-gui.sh --run

@@ -257,8 +257,8 @@ PARSED_BUILD="$(/bin/date -u -j -f '%Y%m%d%H%M' "$PAYLOAD_BUILD" '+%Y%m%d%H%M' 2
     fail identity "signed build is not a valid UTC calendar minute: $PAYLOAD_BUILD"
 [[ "$(payload_value source_commit string)" == "$SOURCE_COMMIT" ]] ||
     fail identity "signed payload source commit does not match expected source commit"
-[[ "$(payload_value minimum_macos string)" == "13.0" ]] ||
-    fail identity "signed minimum_macos must be exactly 13.0"
+[[ "$(payload_value minimum_macos string)" == "15.0" ]] ||
+    fail identity "signed minimum_macos must be exactly 15.0"
 [[ "$(payload_value architecture string)" == "arm64" ]] ||
     fail identity "signed architecture must be arm64"
 [[ "$(payload_value required_model.id string)" == "$MODEL_ID" ]] ||

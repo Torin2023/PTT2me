@@ -301,7 +301,7 @@ UPDATE_SIZE="$(stat -f '%z' "$UPDATE_DMG")"
 PAYLOAD="$TEMP_ROOT/release-payload.json"
 SIGNED_MANIFEST="$TEMP_ROOT/$SIGNED_MANIFEST_NAME"
 printf '%s\n' \
-    "{\"channel\":\"stable\",\"version\":\"$VERSION\",\"build\":$BUILD,\"source_commit\":\"$SOURCE_COMMIT\",\"minimum_macos\":\"13.0\",\"architecture\":\"arm64\",\"required_model\":{\"id\":\"$MODEL_ID\",\"manifest_sha256\":\"$MODEL_SHA\"},\"fresh_install\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v$VERSION/$FULL_DMG_NAME\",\"sha256\":\"$FULL_SHA\",\"size\":$FULL_SIZE},\"application_update\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v$VERSION/$UPDATE_DMG_NAME\",\"sha256\":\"$UPDATE_SHA\",\"size\":$UPDATE_SIZE},\"published_at\":\"$PUBLISHED_AT\"}" \
+    "{\"channel\":\"stable\",\"version\":\"$VERSION\",\"build\":$BUILD,\"source_commit\":\"$SOURCE_COMMIT\",\"minimum_macos\":\"15.0\",\"architecture\":\"arm64\",\"required_model\":{\"id\":\"$MODEL_ID\",\"manifest_sha256\":\"$MODEL_SHA\"},\"fresh_install\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v$VERSION/$FULL_DMG_NAME\",\"sha256\":\"$FULL_SHA\",\"size\":$FULL_SIZE},\"application_update\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v$VERSION/$UPDATE_DMG_NAME\",\"sha256\":\"$UPDATE_SHA\",\"size\":$UPDATE_SIZE},\"published_at\":\"$PUBLISHED_AT\"}" \
     >"$PAYLOAD"
 
 SIGNER_BINARY="$REPO_ROOT/target/$TARGET/release/ptt2me-update-signer"

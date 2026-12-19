@@ -4,7 +4,7 @@ set -euo pipefail
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 readonly TOOLCHAIN_FILE="$REPO_ROOT/rust-toolchain.toml"
-readonly AUDIT_VERSION="0.22.2"
+readonly AUDIT_VERSION="0.23.0"
 
 fail() {
     echo "PTT2me cloud setup failed: $*" >&2

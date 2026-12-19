@@ -66,12 +66,13 @@ expect_exact_architecture() {
 compile_macho_fixture() {
     local architecture="$1"
     local output_directory="$2"
+    local minimum_macos="${3:-15.0}"
     mkdir -p "$output_directory"
 
     printf '%s\n' 'int onnx_symbol(void) { return 0; }' |
         xcrun clang \
             -arch "$architecture" \
-            -mmacosx-version-min=13.0 \
+            -mmacosx-version-min="$minimum_macos" \
             -x c - \
             -dynamiclib \
             -Wl,-install_name,@rpath/libonnxruntime.1.17.1.dylib \
@@ -81,7 +82,7 @@ compile_macho_fixture() {
         'int sherpa_symbol(void) { return onnx_symbol(); }' |
         xcrun clang \
             -arch "$architecture" \
-            -mmacosx-version-min=13.0 \
+            -mmacosx-version-min="$minimum_macos" \
             -x c - \
             -x none \
             -dynamiclib \
@@ -94,7 +95,7 @@ compile_macho_fixture() {
         'int main(void) { return onnx_symbol() + sherpa_symbol(); }' |
         xcrun clang \
             -arch "$architecture" \
-            -mmacosx-version-min=13.0 \
+            -mmacosx-version-min="$minimum_macos" \
             -x c - \
             -x none \
             "$output_directory/libsherpa-onnx-c-api.dylib" \
@@ -139,7 +140,7 @@ create_update_bundle_fixture() {
         "Add :PTT2meDistributionVariant string update" "$plist"
     /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$plist"
     /usr/libexec/PlistBuddy -c \
-        "Add :LSMinimumSystemVersion string 13.0" "$plist"
+        "Add :LSMinimumSystemVersion string 15.0" "$plist"
 
     codesign --force --sign - \
         "$contents/Frameworks/libonnxruntime.1.17.1.dylib"
@@ -203,6 +204,20 @@ create_update_bundle_fixture \
     --variant update \
     --model-manifest "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json" \
     "$THIN_BUNDLE"
+
+NEWER_FIXTURE="$TEMP_ROOT/macho-macos-15-1"
+compile_macho_fixture arm64 "$NEWER_FIXTURE" 15.1
+NEWER_BUNDLE="$TEMP_ROOT/newer-native-dependency.app"
+create_update_bundle_fixture \
+    "$NEWER_BUNDLE" \
+    "$ARM64_FIXTURE/PTT2me" \
+    "$NEWER_FIXTURE/libsherpa-onnx-c-api.dylib" \
+    "$ARM64_FIXTURE/libonnxruntime.1.17.1.dylib"
+expect_failure_containing "deployment target 15.1 must be at-most macOS 15.0" \
+    "$REPO_ROOT/scripts/check-bundle.sh" \
+    --variant update \
+    --model-manifest "$REPO_ROOT/models/manifests/gigaam-v4-rnnt-v1.json" \
+    "$NEWER_BUNDLE"
 
 for universal_name in \
     Contents/MacOS/PTT2me \
@@ -391,7 +406,7 @@ plutil -create xml1 "$INVALID_IDENTITY_PLIST"
     "Add :PTT2meDistributionVariant string update" "$INVALID_IDENTITY_PLIST"
 /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$INVALID_IDENTITY_PLIST"
 /usr/libexec/PlistBuddy -c \
-    "Add :LSMinimumSystemVersion string 13.0" "$INVALID_IDENTITY_PLIST"
+    "Add :LSMinimumSystemVersion string 15.0" "$INVALID_IDENTITY_PLIST"
 expect_failure_containing \
     "Info.plist PTT2meSourceCommit must be 40 lowercase hexadecimal characters" \
     env PATH="$FAKE_TOOLS:$PATH" \
