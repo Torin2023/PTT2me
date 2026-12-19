@@ -1,0 +1,36 @@
+name: Isolated Runtime fixture preflight
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/runtime-gui-fixture.yml'
+      - 'examples/runtime_gui_fixture.rs'
+      - 'scripts/test-runtime-gui.sh'
+      - 'src/runtime/gui_fixture.rs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/runtime-qa
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: bash scripts/cloud-setup.sh
+      - name: Build the isolated fixture
+        run: bash scripts/test-runtime-gui.sh --build-only
+      - name: Check the hosted editor and access (no model or paste)
+        env:
+          PTT2ME_RUNTIME_FIXTURE_CONSENT: 'yes'
+        run: |
+          git rev-parse HEAD
+          sw_vers
+          uname -m
+          bash scripts/test-runtime-gui.sh --preflight

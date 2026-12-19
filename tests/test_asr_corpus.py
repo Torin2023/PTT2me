@@ -1,14 +1,48 @@
 """No recordings, network, models or Apple audio tools are used by these tests."""
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
+import wave
 
 spec = importlib.util.spec_from_file_location(
     "fleurs_corpus", Path(__file__).resolve().parents[1] / "scripts/prepare-fleurs-corpus.py")
 corpus = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(corpus)
+
+runtime_spec = importlib.util.spec_from_file_location(
+    "runtime_corpus", Path(__file__).resolve().parents[1] / "scripts/make-runtime-corpus.py")
+runtime_corpus = importlib.util.module_from_spec(runtime_spec)
+runtime_spec.loader.exec_module(runtime_corpus)
+
+
+class RuntimeCorpusTests(unittest.TestCase):
+    def test_fixed_workload_matches_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "corpus"
+            runtime_corpus.generate(output)
+            entries = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(entries), 4)
+            self.assertEqual(len({case["id"] for case in entries}), 4)
+            self.assertEqual(sum(case["frames"] for case in entries), 162294)
+            for case in entries:
+                path = output / case["wav"]
+                self.assertEqual(case["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+                with wave.open(str(path)) as wav:
+                    self.assertEqual(wav.getparams()[:4], (1, 2, 16000, case["frames"]))
+                    self.assertEqual(wav.getnframes() / 16000, case["duration_seconds"])
+
+    def test_generator_rejects_existing_and_in_tree_destinations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(FileExistsError):
+                runtime_corpus.generate(root)
+            (root / ".git").mkdir()
+            with self.assertRaises(ValueError):
+                runtime_corpus.generate(root / "corpus")
+            self.assertFalse((root / "corpus").exists())
 
 
 def row(identifier, filename, frames):

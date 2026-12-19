@@ -34,6 +34,8 @@ struct Control {
     retired_through: AtomicU64,
     #[cfg(feature = "test-support")]
     completions_sent: AtomicU64,
+    #[cfg(feature = "test-support")]
+    fixture_exit: AtomicBool,
 }
 
 pub(crate) struct Supervisor {
@@ -107,6 +109,12 @@ impl Supervisor {
         self.wake();
         Ok(())
     }
+    #[cfg(feature = "test-support")]
+    pub(crate) fn exit_fixture_child(&self) {
+        self.control.fixture_exit.store(true, Ordering::Release);
+        self.wake();
+    }
+
     fn wake(&self) {
         let _ = (&self.wake).write(&[1]);
     }
@@ -124,6 +132,11 @@ impl Supervisor {
                 && !self.control.stop.load(Ordering::Acquire)
                 && self.control.retired_through.load(Ordering::Acquire) >= ignored)
     }
+    #[cfg(test)]
+    pub(crate) fn saved_worker_args(&self) -> &[std::ffi::OsString] {
+        &self.spec.as_ref().expect("worker launch spec").args
+    }
+
     pub fn restart_if_cleaned(&mut self) -> bool {
         if !self.cleanup_complete() {
             return false;
@@ -221,6 +234,12 @@ fn supervise(
                     break;
                 }
                 if let Some(child) = &mut process {
+                    #[cfg(feature = "test-support")]
+                    if control.fixture_exit.swap(false, Ordering::AcqRel) {
+                        // Own child only. Don't synthesize an error completion;
+                        // the normal idle transport path must observe its exit.
+                        let _ = child.child.kill();
+                    }
                     // Any idle bytes, EOF or exit are unsolicited: invalidate readiness.
                     let mut byte = [0];
                     let idle_failed = match child.output.read(&mut byte) {

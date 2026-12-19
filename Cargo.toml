@@ -1,7 +1,7 @@
 [package]
 name = "ptt2me"
 default-run = "ptt2me"
-version = "2.0.3"
+version = "2.0.4"
 edition = "2021"
 description = "Minimal offline GigaAM v4 push-to-talk for macOS"
 
@@ -36,10 +36,11 @@ tracing-oslog = "0.3"
 ureq = "2.12"
 
 [dev-dependencies]
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile = "3"
 
 [features]
-test-support = []
+test-support = ["objc2-app-kit/NSEvent", "objc2-foundation/NSDate"]
 
 [[test]]
 name = "pasteboard_main"
@@ -72,4 +73,14 @@ required-features = ["test-support"]
 [[test]]
 name = "asr_process"
 path = "tests/asr_process.rs"
+required-features = ["test-support"]
+
+[[test]]
+name = "native_dictation_input"
+path = "tests/native_dictation_input.rs"
+required-features = ["test-support"]
+
+[[example]]
+name = "runtime_gui_fixture"
+path = "examples/runtime_gui_fixture.rs"
 required-features = ["test-support"]

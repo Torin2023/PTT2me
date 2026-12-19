@@ -327,8 +327,10 @@ The controlled [AppKit/WebKit insertion fixture](docs/testing/INSERTION_GUI.md)
 checks final field contents, focus changes, password rejection, and clipboard
 preservation through the production insertion modules. CI builds the fixture;
 execution requires a macOS GUI session with Accessibility and event-posting
-access. Executing it is an optional, separately scoped diagnostic, not a release
-gate. Build-only does not prove successful insertion into real applications.
+access. For 2.0.4, all 12 scenarios must pass in that session before building
+the DMGs. The [release requirements for 2.0.4](docs/release/AUTOMATED_RELEASE.md#дополнительные-условия-выпуска-204)
+also cover dictation through `Runtime`, updater checks and installation of
+the verified candidate. Building the fixture alone does not test insertion.
 
 ## Updating
 

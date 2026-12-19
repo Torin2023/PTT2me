@@ -215,6 +215,12 @@ impl AsrTask {
     }
 
     #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn exit_fixture_child(&self) {
+        self.supervisor.exit_fixture_child();
+    }
+
+    #[cfg(feature = "test-support")]
     pub fn completions_sent_for_test(&self) -> u64 {
         self.supervisor.completions_sent()
     }
@@ -252,6 +258,52 @@ impl Drop for AsrTask {
 mod tests {
     use super::*;
     use crate::asr_process::held_after_cleanup_supervisor_for_test;
+
+    #[test]
+    fn supervisor_restart_uses_the_active_profile_until_the_next_launch() {
+        use crate::asr::AsrProfile;
+        use crate::asr_preferences::{
+            AsrPreferenceController, AsrPreferenceError, RawAsrPreferenceStore,
+        };
+
+        struct SavedProfile(Option<String>);
+        impl RawAsrPreferenceStore for &mut SavedProfile {
+            fn profile(&self) -> Option<String> {
+                self.0.clone()
+            }
+            fn set_profile(&mut self, value: &str) -> Result<(), AsrPreferenceError> {
+                self.0 = Some(value.to_owned());
+                Ok(())
+            }
+        }
+
+        for (active, selected) in [
+            (AsrProfile::Balanced, AsrProfile::Fast),
+            (AsrProfile::Fast, AsrProfile::Balanced),
+        ] {
+            let mut store = SavedProfile(Some(active.key().to_owned()));
+            let mut preferences = AsrPreferenceController::load(&mut store);
+            let mut task =
+                AsrTask::spawn_notified(EventNotifier::default(), preferences.snapshot().active);
+            preferences.select(selected).unwrap();
+            // Stop and restart the real supervisor without sending a model Load.
+            task.stop();
+            let limit = Instant::now() + Duration::from_secs(4);
+            while !task.cleanup_complete() {
+                assert!(Instant::now() < limit);
+                std::thread::yield_now();
+            }
+            assert!(task.prepare_explicit_retry());
+            assert_eq!(
+                task.supervisor.saved_worker_args(),
+                ["--asr-worker", "--profile", active.key()]
+            );
+            assert_eq!(
+                AsrPreferenceController::load(&mut store).snapshot().active,
+                selected
+            );
+        }
+    }
 
     #[test]
     fn production_timeouts_are_unchanged() {

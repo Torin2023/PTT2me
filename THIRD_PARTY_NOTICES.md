@@ -1,6 +1,6 @@
 # Third-party notices
 
-PTT2me 2.0.2 redistributes the following model and native runtime components.
+PTT2me 2.0.4 redistributes the following model and native runtime components.
 Their license texts and required notices are bundled under
 `Contents/Resources/licenses/`.
 
@@ -29,7 +29,7 @@ Their license texts and required notices are bundled under
 
 ## rtrb
 
-- Component: `rtrb` 0.3.4 realtime SPSC ring buffer
+- Component: `rtrb` 0.3.6 realtime SPSC ring buffer
 - Project: <https://github.com/mgeier/rtrb>
 - License: MIT OR Apache-2.0; PTT2me redistributes it under the MIT option
 - Included text: `licenses/RTRB-MIT.txt`

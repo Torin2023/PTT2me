@@ -1,0 +1,64 @@
+name: Isolated insertion fixture
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/insertion-fixture.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  insertion:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/insertion-qa
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare locked toolchain and check dependencies
+        run: bash scripts/cloud-setup.sh
+
+      - name: Build isolated AppKit/WebKit fixture
+        run: bash scripts/test-insertion-gui.sh --build-only
+
+      - name: Inspect fixture without changing permissions
+        run: |
+          set -euo pipefail
+          report="$CARGO_TARGET_DIR/insertion-gui/stand-evidence.txt"
+          app="$CARGO_TARGET_DIR/insertion-gui/InsertionFixture.app"
+          {
+            printf 'checkout: %s\n' "$(git rev-parse HEAD)"
+            sw_vers
+            uname -m
+            codesign --verify --strict "$app"
+            codesign -d -r- "$app"
+            shasum -a 256 "$app/Contents/MacOS/InsertionFixture"
+          } >"$report" 2>&1
+          result=0
+          bash scripts/test-insertion-gui.sh --preflight >>"$report" 2>&1 || result=$?
+          cat "$report"
+          if [ "$result" -eq 2 ]; then
+            echo 'BLOCKED: hosted runner does not meet fixture preflight requirements; no TCC changes attempted.' >>"$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$result"
+
+      - name: Run 12 automatic scenarios in the ephemeral runner session
+        run: bash scripts/test-insertion-gui.sh --run
+
+      - name: Upload the fixture outcome and isolated stand metadata
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: insertion-fixture-${{ github.run_attempt }}
+          path: |
+            ${{ env.CARGO_TARGET_DIR }}/insertion-gui/stand-evidence.txt
+            ${{ env.CARGO_TARGET_DIR }}/insertion-gui/report-*.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -261,6 +261,68 @@ fn shutdown_interrupts_load_read_and_full_pipe_write_and_acknowledges_reap() {
     }
 }
 #[test]
+fn shutdown_during_recovery_reaps_both_workers_and_ignores_late_completion() {
+    for scenario in ["reload_fail", "normal"] {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("events");
+        // The caller advances its clock explicitly. Keep real I/O deadlines
+        // beyond the fixture watchdog so a slow child cannot cause the timeout.
+        let deadline = Duration::from_secs(10);
+        let mut task = AsrTask::for_process_test(
+            env!("CARGO_BIN_EXE_asr-test-worker").into(),
+            vec![scenario.into(), log.as_os_str().into()],
+            deadline,
+            deadline,
+        );
+        let count = |event: &str| {
+            std::fs::read_to_string(&log)
+                .unwrap()
+                .lines()
+                .filter(|line| *line == event)
+                .count()
+        };
+        load(&mut task);
+        let started = Instant::now();
+        task.send(AsrCommand::Transcribe(vec![0.1]), started)
+            .unwrap();
+        until(|| count("transcribe") == 1);
+        if scenario == "normal" {
+            until(|| task.completions_sent_for_test() == 2);
+        }
+        // Move the caller's clock to the deadline, even with success queued.
+        assert_eq!(
+            task.poll(started + deadline),
+            Some(Err(AsrTaskError::TimedOut(AsrOperation::Transcribe)))
+        );
+        let model = Path::new("/tmp/synthetic-asr-model");
+        task.load_fixture_directory(model, Instant::now()).unwrap();
+        if scenario == "normal" {
+            // Both the late transcription and the reload success are queued.
+            until(|| count("loaded") == 2 && task.completions_sent_for_test() == 3);
+        } else {
+            until(|| count("load") == 2);
+            assert_eq!(count("loaded"), 1);
+        }
+        let workers = pids(&log);
+        assert_eq!(workers.len(), 2);
+        assert_reaped(workers[0]);
+        task.stop();
+        assert_eq!(task.poll(Instant::now()), None);
+        assert_eq!(
+            task.load_fixture_directory(model, Instant::now()),
+            Err(AsrTaskError::Disconnected)
+        );
+        stop(&mut task, &log);
+        assert_eq!(task.poll(Instant::now()), None);
+        assert_eq!(
+            task.load_fixture_directory(model, Instant::now()),
+            Err(AsrTaskError::Disconnected)
+        );
+        assert_eq!(pids(&log), workers);
+    }
+}
+
+#[test]
 fn failed_operation_is_not_replayed_and_old_pid_is_reaped_before_reload() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("events");
@@ -382,4 +444,17 @@ fn native_child_reverifies_model_directory_before_backend_initialization() {
         task.stop();
         until(|| task.cleanup_complete());
     }
+}
+
+#[test]
+fn owned_idle_child_exit_is_reported_through_the_actual_transport() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("child-log");
+    let mut worker = task("normal", &log);
+    load(&mut worker);
+    let started = pids(&log);
+    assert_eq!(started.len(), 1);
+    worker.exit_fixture_child();
+    assert_eq!(result(&mut worker), Err(AsrTaskError::Disconnected));
+    stop(&mut worker, &log);
 }
