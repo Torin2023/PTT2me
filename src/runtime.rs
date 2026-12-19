@@ -1,3 +1,9 @@
+mod capture;
+#[cfg(test)]
+pub(crate) use capture::capture_result_event;
+#[cfg(test)]
+use capture::capture_start_result_event;
+use capture::CaptureRuntime;
 mod dictation;
 use dictation::{CapturePhase, DictationCapture};
 mod scheduling;
@@ -29,9 +35,6 @@ use objc2_foundation::MainThreadMarker;
 use crate::asr::{spawn_asr_worker, AsrCommand, AsrEvent};
 use crate::asr_preferences::{AsrPreferenceController, SystemAsrPreferenceStore};
 use crate::asr_task::{AsrTask, AsrTaskError};
-use crate::audio::{AudioError, AudioRecorder};
-use crate::audio_task::AudioPreparationTask;
-use crate::constants::{MAX_CAPTURE_MS, RELEASE_GRACE_MS};
 use crate::event_wake::{EventNotifier, EventSource, TerminalSender};
 use crate::hotkey::{AssignmentEpoch, HotkeyControl, HotkeyListener, HotkeySignal};
 use crate::inserter::{InsertError, PASTEBOARD_SETTLE_DELAY_MS};
@@ -1020,8 +1023,7 @@ pub struct Runtime {
     hotkey_control: HotkeyControl,
     assignment: AssignmentTracker,
     menu_readiness: MenuReadiness,
-    recorder: AudioRecorder,
-    audio_preparation: AudioPreparationTask,
+    capture: CaptureRuntime,
     dictation_capture: DictationCapture,
     hotkey: Option<HotkeyListener>,
     hotkey_sender: Sender<HotkeySignal>,
@@ -1050,8 +1052,6 @@ pub struct Runtime {
     permission_setup_started: bool,
     updater_timer: Option<ScheduledTimer>,
     permission_timer: Option<ScheduledTimer>,
-    finish_timer: Option<ScheduledTimer>,
-    capture_limit_timer: Option<ScheduledTimer>,
     insertion_timer: Option<ScheduledTimer>,
     error_timer: Option<ScheduledTimer>,
     pending_insertion: Option<PasteFlow<LeasedTextInsertion>>,
@@ -1177,8 +1177,7 @@ impl Runtime {
             hotkey_control,
             assignment: AssignmentTracker::default(),
             menu_readiness,
-            recorder: AudioRecorder::new(),
-            audio_preparation: AudioPreparationTask::spawn_notified(notifier.clone()),
+            capture: CaptureRuntime::new(notifier.clone()),
             dictation_capture: DictationCapture::default(),
             hotkey: None,
             hotkey_sender,
@@ -1207,8 +1206,6 @@ impl Runtime {
             permission_setup_started: false,
             updater_timer: None,
             permission_timer: None,
-            finish_timer: None,
-            capture_limit_timer: None,
             insertion_timer: None,
             error_timer: None,
             pending_insertion: None,
@@ -1758,8 +1755,8 @@ impl Runtime {
         self.asr_generation = None;
         self.insertion_queue.0 = None;
         self.preflight = HotkeyPreflight::default();
-        self.audio_preparation.stop();
-        self.recorder.abort();
+        self.capture.audio_preparation.stop();
+        self.capture.recorder.abort();
         self.hotkey.take();
         self.cancel_finish_timer();
         self.cancel_capture_limit_timer();
@@ -2063,10 +2060,10 @@ impl Runtime {
             .dictation_capture
             .abandon_unless_active(self.controller.status())
         {
-            self.audio_preparation.cancel();
+            self.capture.audio_preparation.cancel();
             self.cancel_finish_timer();
             self.cancel_capture_limit_timer();
-            self.recorder.abort();
+            self.capture.recorder.abort();
         }
         if self
             .preflight
@@ -2128,41 +2125,9 @@ impl Runtime {
                     tracing::warn!(error_category = "open_permission_settings");
                 }
             }
-            Effect::StartCapture => {
-                self.audio_preparation.cancel();
-                self.dictation_capture.begin();
-                match capture_start_result_event(self.recorder.start(), &self.hotkey_control) {
-                    Ok(()) => {
-                        remember_preparation_deadline(
-                            &mut self.accessibility_preparation_deadline,
-                            crate::accessibility_preparation::prepare_focused_application(),
-                        );
-                        self.replace_capture_limit_timer(MAX_CAPTURE_MS);
-                        tracing::debug!(lifecycle = "capture_started");
-                    }
-                    Err(event) => {
-                        tracing::warn!(error_category = "microphone_start");
-                        self.dispatch(event);
-                    }
-                }
-            }
-            Effect::AbortCapture => {
-                self.dictation_capture.abandon();
-                self.audio_preparation.cancel();
-                self.cancel_finish_timer();
-                self.cancel_capture_limit_timer();
-                self.recorder.abort();
-                tracing::debug!(lifecycle = "capture_aborted");
-            }
-            Effect::FinishCaptureAfter { delay_ms } => {
-                self.cancel_capture_limit_timer();
-                if delay_ms == 0 {
-                    self.finish_capture();
-                } else {
-                    debug_assert_eq!(delay_ms, RELEASE_GRACE_MS);
-                    self.replace_finish_timer(delay_ms);
-                }
-            }
+            Effect::StartCapture => self.start_capture(),
+            Effect::AbortCapture => self.abort_capture(),
+            Effect::FinishCaptureAfter { delay_ms } => self.finish_capture_after(delay_ms),
             Effect::Recognize(samples) => {
                 self.asr_generation = Some(self.dictation_capture.generation());
                 tracing::debug!(
@@ -2191,89 +2156,6 @@ impl Runtime {
                 self.replace_error_timer(delay_ms);
             }
         }
-    }
-
-    fn finish_capture(&mut self) {
-        self.cancel_finish_timer();
-        if self.controller.status() != &AppStatus::Recognizing {
-            return;
-        }
-        let Some(generation) = self.dictation_capture.expect_preparation() else {
-            return;
-        };
-        match self.recorder.finish() {
-            Ok(capture) => {
-                if let Err(error) = self.audio_preparation.submit(generation, capture) {
-                    tracing::warn!(error_category = "audio_preparation_submit", error = ?error);
-                    self.dispatch(AppEvent::CaptureFailed);
-                }
-            }
-            Err(_) => {
-                tracing::warn!(error_category = "microphone_stop");
-                self.dispatch(AppEvent::CaptureFailed);
-            }
-        }
-    }
-
-    fn drain_audio_preparation(&mut self) -> bool {
-        let Some(prepared) = self.audio_preparation.poll_one() else {
-            return false;
-        };
-        if let Some(prepared) = prepared {
-            if !self
-                .dictation_capture
-                .accept(prepared.generation, self.controller.status())
-            {
-                return true;
-            }
-            tracing::debug!(
-                native_sample_count = prepared.native_sample_count,
-                sample_count = prepared
-                    .result
-                    .as_ref()
-                    .ok()
-                    .and_then(Option::as_ref)
-                    .map_or(0, Vec::len),
-                elapsed_ms = prepared.elapsed.as_millis() as u64,
-                lifecycle = "capture_prepared"
-            );
-            performance_diagnostics::log(
-                performance_diagnostics::AUDIO_PREPARATION,
-                prepared.elapsed,
-                if prepared.result.is_ok() {
-                    "ok"
-                } else {
-                    "error"
-                },
-            );
-            if let Err(error) = &prepared.result {
-                tracing::warn!(error_category = "audio_preparation", error = ?error);
-            }
-            self.dispatch(capture_result_event(prepared.result));
-        }
-        true
-    }
-
-    fn replace_finish_timer(&mut self, delay_ms: u64) {
-        cancel_timer(&self.run_loop, &mut self.finish_timer);
-        self.finish_timer = Some(ScheduledTimer::new(
-            &self.run_loop,
-            self.timer_events.clone(),
-            self.notifier.clone(),
-            TimerKind::FinishCapture,
-            delay_ms,
-        ));
-    }
-
-    fn replace_capture_limit_timer(&mut self, delay_ms: u64) {
-        cancel_timer(&self.run_loop, &mut self.capture_limit_timer);
-        self.capture_limit_timer = Some(ScheduledTimer::new(
-            &self.run_loop,
-            self.timer_events.clone(),
-            self.notifier.clone(),
-            TimerKind::CaptureLimit,
-            delay_ms,
-        ));
     }
 
     fn replace_error_timer(&mut self, delay_ms: u64) {
@@ -2471,10 +2353,6 @@ impl Runtime {
         self.render_updater_menu();
     }
 
-    fn cancel_finish_timer(&mut self) {
-        cancel_timer(&self.run_loop, &mut self.finish_timer);
-    }
-
     fn send_asr(&mut self, command: AsrCommand, phase: &'static str) -> Result<(), AsrTaskError> {
         let started = Instant::now();
         match self.asr.send(command, started) {
@@ -2487,10 +2365,6 @@ impl Runtime {
                 Err(error)
             }
         }
-    }
-
-    fn cancel_capture_limit_timer(&mut self) {
-        cancel_timer(&self.run_loop, &mut self.capture_limit_timer);
     }
 }
 
@@ -2506,16 +2380,6 @@ fn reset_hotkey_before_drop_notified(
     if control.reset_for_listener_removal() {
         notifier.send(sender, HotkeySignal::Cancelled);
     }
-}
-
-fn capture_start_result_event(
-    result: Result<(), AudioError>,
-    control: &HotkeyControl,
-) -> Result<(), AppEvent> {
-    result.map_err(|_| {
-        control.guard_pending_release_after_capture_failure();
-        AppEvent::CaptureFailed
-    })
 }
 
 impl PasteFlowBoundary for Runtime {
@@ -2535,23 +2399,16 @@ fn log_text_insertion_error(error: InsertError) {
     );
 }
 
-pub(crate) fn capture_result_event<E>(result: Result<Option<Vec<f32>>, E>) -> AppEvent {
-    match result {
-        Ok(samples) => AppEvent::AudioReady(samples),
-        Err(_) => AppEvent::CaptureFailed,
-    }
-}
-
 impl Drop for Runtime {
     fn drop(&mut self) {
         self.event_source.close();
         self.dictation_capture.abandon();
-        self.audio_preparation.stop();
+        self.capture.audio_preparation.stop();
         cancel_timer(&self.run_loop, &mut self.asr_timer);
         cancel_timer(&self.run_loop, &mut self.updater_timer);
         cancel_timer(&self.run_loop, &mut self.permission_timer);
-        cancel_timer(&self.run_loop, &mut self.finish_timer);
-        cancel_timer(&self.run_loop, &mut self.capture_limit_timer);
+        cancel_timer(&self.run_loop, &mut self.capture.finish_timer);
+        cancel_timer(&self.run_loop, &mut self.capture.capture_limit_timer);
         cancel_timer(&self.run_loop, &mut self.insertion_timer);
         cancel_timer(&self.run_loop, &mut self.error_timer);
         self.timer_events.borrow_mut().clear();
@@ -2560,7 +2417,7 @@ impl Drop for Runtime {
                 tracing::warn!(error_category = "pasteboard_restore_on_shutdown");
             }
         }
-        self.recorder.abort();
+        self.capture.recorder.abort();
         self.hotkey.take();
         self.asr.stop();
         self.model_preparation.take();
