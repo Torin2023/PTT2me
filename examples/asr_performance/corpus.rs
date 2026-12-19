@@ -231,7 +231,9 @@ fn decode_mono_pcm16_wav(bytes: &[u8]) -> Result<WavData, String> {
         return Err("WAV PCM16 data has an odd byte count".to_owned());
     }
     let samples = data
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|sample| normalize_i16(i16::from_le_bytes([sample[0], sample[1]])))
         .collect::<Vec<_>>();
     Ok(WavData {

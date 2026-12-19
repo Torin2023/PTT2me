@@ -227,8 +227,10 @@ fn validate_samples(bytes: &[u8]) -> io::Result<()> {
         return Err(invalid());
     }
     if bytes[4..]
-        .chunks_exact(4)
-        .any(|v| !f32::from_le_bytes(v.try_into().unwrap()).is_finite())
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|&v| !f32::from_le_bytes(v).is_finite())
     {
         return Err(invalid());
     }
@@ -237,8 +239,11 @@ fn validate_samples(bytes: &[u8]) -> io::Result<()> {
 pub fn decode_samples(bytes: &[u8]) -> io::Result<Vec<f32>> {
     validate_samples(bytes)?;
     Ok(bytes[4..]
-        .chunks_exact(4)
-        .map(|v| f32::from_le_bytes(v.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes)
         .collect())
 }
 
