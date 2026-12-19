@@ -94,6 +94,10 @@ jobs:
       - name: Select repository Rust toolchain
         run: rustup show
 
+      - name: Prepare verified native runtime for the manifest verifier
+        if: needs.gate.outputs.version != '1.4.0'
+        run: bash scripts/prepare-sherpa-runtime.sh
+
       - name: Download the exact release assets
         shell: bash
         env:

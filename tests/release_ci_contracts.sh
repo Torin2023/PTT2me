@@ -84,6 +84,13 @@ for required in \
     }
 done
 
+PAGES_NATIVE_LINE="$(grep -n -F 'run: bash scripts/prepare-sherpa-runtime.sh' "$PAGES_WORKFLOW" | cut -d: -f1)"
+PAGES_VERIFY_LINE="$(grep -n -F 'name: Verify signature, artifacts, and required model manifest' "$PAGES_WORKFLOW" | cut -d: -f1)"
+[[ "$PAGES_NATIVE_LINE" =~ ^[0-9]+$ && "$PAGES_VERIFY_LINE" =~ ^[0-9]+$ && "$PAGES_NATIVE_LINE" -lt "$PAGES_VERIFY_LINE" ]] || {
+    echo "Pages must prepare the verified native runtime before manifest verification" >&2
+    exit 1
+}
+
 for action_pin in \
     'actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5' \
     'actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5'; do
