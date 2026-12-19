@@ -1,0 +1,234 @@
+//! Admission, queueing and ordering of clipboard transactions.
+use super::*;
+
+const INSERTION_PROBE_RETRY_MS: u64 = 10;
+
+pub(super) enum ProbeAdmission<G> {
+    Idle,
+    Retry,
+    TimedOut(u64),
+    Ready(QueuedInsertion, G),
+}
+
+pub(super) fn remember_preparation_deadline(
+    current: &mut Option<Instant>,
+    started: Option<Instant>,
+) {
+    // A rejected second capture request must retain the first worker's bound.
+    if let Some(deadline) = started {
+        *current = Some(deadline);
+    }
+}
+
+// Only recognized text waits here; no audio, native objects or hotkeys are queued.
+pub(super) struct QueuedInsertion {
+    pub(super) generation: u64,
+    pub(super) text: String,
+    pub(super) append_space: bool,
+}
+
+#[derive(Default)]
+pub(super) struct InsertionQueue(pub(super) Option<QueuedInsertion>);
+
+impl InsertionQueue {
+    pub(super) fn park(&mut self, insertion: QueuedInsertion) -> bool {
+        if self.0.is_some() {
+            return false;
+        }
+        self.0 = Some(insertion);
+        true
+    }
+
+    pub(super) fn discard_unless_current(
+        &mut self,
+        capture: &DictationCapture,
+        status: &AppStatus,
+    ) {
+        if self.0.as_ref().is_some_and(|queued| {
+            queued.generation != capture.generation()
+                || capture.phase() != &CapturePhase::Inserting
+                || *status != AppStatus::Recognizing
+        }) {
+            self.0 = None;
+        }
+    }
+
+    pub(super) fn take_with_probe<G>(
+        &mut self,
+        paste_pending: bool,
+        preparation_deadline: Option<Instant>,
+        now: Instant,
+        acquire: impl FnOnce() -> Option<G>,
+    ) -> ProbeAdmission<G> {
+        if paste_pending || self.0.is_none() {
+            return ProbeAdmission::Idle;
+        }
+        if let Some(lease) = acquire() {
+            return ProbeAdmission::Ready(self.take_if_unblocked(false).unwrap(), lease);
+        }
+        // Never start AX while preparation owns the global timeout. A stalled
+        // OS call must not keep recognized text pending beyond its deadline.
+        if preparation_deadline.is_none_or(|deadline| now >= deadline) {
+            ProbeAdmission::TimedOut(self.take_if_unblocked(false).unwrap().generation)
+        } else {
+            ProbeAdmission::Retry
+        }
+    }
+
+    pub(super) fn take_if_unblocked(&mut self, paste_pending: bool) -> Option<QueuedInsertion> {
+        if paste_pending {
+            None
+        } else {
+            self.0.take()
+        }
+    }
+}
+
+/// One live clipboard transaction and one waiting phrase.
+#[derive(Default)]
+pub(super) struct InsertionRuntime {
+    pub(super) timer: Option<ScheduledTimer>,
+    pub(super) pending: Option<PasteFlow<LeasedTextInsertion>>,
+    pub(super) queue: InsertionQueue,
+    pub(super) preparation_deadline: Option<Instant>,
+}
+
+impl Runtime {
+    pub(super) fn enqueue_insertion(&mut self, text: String) {
+        let queued = QueuedInsertion {
+            generation: self.dictation_capture.generation(),
+            text,
+            append_space: self.output_preferences.current().append_space,
+        };
+        if !self.insertion.queue.park(queued) {
+            tracing::error!(error_category = "insertion_queue_occupied");
+        }
+        self.drain_insertion_queue();
+    }
+
+    pub(super) fn clipboard_busy(&self) -> bool {
+        self.insertion.pending.is_some() || self.insertion.queue.0.is_some()
+    }
+
+    fn replace_insertion_timer(&mut self, kind: TimerKind, delay_ms: u64) {
+        cancel_timer(&self.run_loop, &mut self.insertion.timer);
+        self.insertion.timer = Some(ScheduledTimer::new(
+            &self.run_loop,
+            self.timer_events.clone(),
+            self.notifier.clone(),
+            kind,
+            delay_ms,
+        ));
+    }
+
+    pub(super) fn drain_insertion_queue(&mut self) {
+        self.insertion.queue
+            .discard_unless_current(&self.dictation_capture, self.controller.status());
+        if self.asr_shutdown.started.is_some() {
+            return;
+        }
+        let now = Instant::now();
+        let (queued, probe_lease) = match self.insertion.queue.take_with_probe(
+            self.insertion.pending.is_some(),
+            self.insertion.preparation_deadline,
+            now,
+            crate::accessibility_preparation::try_acquire_insertion_probe,
+        ) {
+            ProbeAdmission::Idle => return,
+            ProbeAdmission::Retry => {
+                // Existing one-entry queue remains untouched. Never wait for AX
+                // on the main loop or start a second clipboard transaction.
+                let remaining_ms = self.insertion.preparation_deadline
+                    .unwrap()
+                    .saturating_duration_since(now)
+                    .as_millis();
+                self.replace_insertion_timer(
+                    TimerKind::RetryInsertion,
+                    remaining_ms.clamp(1, u128::from(INSERTION_PROBE_RETRY_MS)) as u64,
+                );
+                return;
+            }
+            ProbeAdmission::TimedOut(generation) => {
+                cancel_timer(&self.run_loop, &mut self.insertion.timer);
+                self.handle_paste_outcome(
+                    generation,
+                    PasteOutcome::PasteFailed(InsertError::accessibility(
+                        "preparation_busy_timeout",
+                        None,
+                        None,
+                    )),
+                );
+                return;
+            }
+            ProbeAdmission::Ready(queued, lease) => (queued, lease),
+        };
+        self.insertion.preparation_deadline = None;
+        let started = Instant::now();
+        let insertion = text_inserter::begin(&queued.text, queued.append_space);
+        performance_diagnostics::log(
+            performance_diagnostics::INSERTION_PREPARATION,
+            started.elapsed(),
+            if insertion.is_ok() { "ok" } else { "error" },
+        );
+        match insertion {
+            Ok(insertion) => {
+                let insertion = ProbeLeasedInsertion::new(insertion, probe_lease);
+                let flow = PasteFlow::begin(
+                    queued.generation,
+                    insertion,
+                    self.output_preferences.current().restore_delay,
+                    self,
+                );
+                self.insertion.pending = Some(flow);
+                self.render_updater_menu();
+            }
+            Err(error) => {
+                drop(probe_lease);
+                self.handle_paste_outcome(queued.generation, PasteOutcome::PasteFailed(error))
+            }
+        }
+    }
+
+    pub(super) fn advance_pending_paste(&mut self, kind: TimerKind) {
+        let Some(mut flow) = self.insertion.pending.take() else {
+            return;
+        };
+        if !flow.expects_timer(kind) {
+            self.insertion.pending = Some(flow);
+            return;
+        }
+        cancel_timer(&self.run_loop, &mut self.insertion.timer);
+        let generation = flow.generation;
+        let outcome = flow.handle_timer(kind, self);
+        if flow.is_finished() {
+            // A failed restore can retry in Drop. Finish that ownership scope
+            // before taking the next snapshot or mutating the clipboard again.
+            drop(flow);
+        } else {
+            self.insertion.pending = Some(flow);
+        }
+        if let Some(outcome) = outcome {
+            self.handle_paste_outcome(generation, outcome);
+        }
+        self.drain_insertion_queue();
+        self.render_updater_menu();
+        self.try_orderly_quit();
+    }
+}
+
+impl PasteFlowBoundary for Runtime {
+    fn schedule(&mut self, kind: TimerKind, delay_ms: u64) {
+        self.replace_insertion_timer(kind, delay_ms);
+    }
+}
+
+pub(super) fn log_text_insertion_error(error: InsertError) {
+    tracing::warn!(
+        error_category = "text_insertion",
+        error_kind = error.kind(),
+        diagnostic_stage = ?error.diagnostic_stage(),
+        ax_attribute = ?error.ax_attribute(),
+        ax_error_code = ?error.ax_error_code(),
+        error = %error,
+    );
+}

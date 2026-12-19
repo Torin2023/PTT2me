@@ -1,3 +1,5 @@
+mod insertion;
+use insertion::*;
 mod paste_flow;
 use paste_flow::*;
 mod recovery;
@@ -78,7 +80,6 @@ use crate::updater_runtime::{
     UpdaterLaunchConfig, UpdaterRuntimeEffect,
 };
 
-const INSERTION_PROBE_RETRY_MS: u64 = 10;
 const SMOKE_MODEL_TIMEOUT: Duration = Duration::from_secs(180);
 const SMOKE_CHILD_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const SMOKE_TIMEOUT_EXIT_CODE: i32 = 124;
@@ -476,80 +477,6 @@ enum TimerKind {
     ResetError,
 }
 
-enum ProbeAdmission<G> {
-    Idle,
-    Retry,
-    TimedOut(u64),
-    Ready(QueuedInsertion, G),
-}
-
-fn remember_preparation_deadline(current: &mut Option<Instant>, started: Option<Instant>) {
-    // A rejected second capture request must retain the first worker's bound.
-    if let Some(deadline) = started {
-        *current = Some(deadline);
-    }
-}
-
-// Only recognized text waits here; no audio, native objects or hotkeys are queued.
-struct QueuedInsertion {
-    generation: u64,
-    text: String,
-    append_space: bool,
-}
-
-#[derive(Default)]
-struct InsertionQueue(Option<QueuedInsertion>);
-
-impl InsertionQueue {
-    fn park(&mut self, insertion: QueuedInsertion) -> bool {
-        if self.0.is_some() {
-            return false;
-        }
-        self.0 = Some(insertion);
-        true
-    }
-
-    fn discard_unless_current(&mut self, capture: &DictationCapture, status: &AppStatus) {
-        if self.0.as_ref().is_some_and(|queued| {
-            queued.generation != capture.generation()
-                || capture.phase() != &CapturePhase::Inserting
-                || *status != AppStatus::Recognizing
-        }) {
-            self.0 = None;
-        }
-    }
-
-    fn take_with_probe<G>(
-        &mut self,
-        paste_pending: bool,
-        preparation_deadline: Option<Instant>,
-        now: Instant,
-        acquire: impl FnOnce() -> Option<G>,
-    ) -> ProbeAdmission<G> {
-        if paste_pending || self.0.is_none() {
-            return ProbeAdmission::Idle;
-        }
-        if let Some(lease) = acquire() {
-            return ProbeAdmission::Ready(self.take_if_unblocked(false).unwrap(), lease);
-        }
-        // Never start AX while preparation owns the global timeout. A stalled
-        // OS call must not keep recognized text pending beyond its deadline.
-        if preparation_deadline.is_none_or(|deadline| now >= deadline) {
-            ProbeAdmission::TimedOut(self.take_if_unblocked(false).unwrap().generation)
-        } else {
-            ProbeAdmission::Retry
-        }
-    }
-
-    fn take_if_unblocked(&mut self, paste_pending: bool) -> Option<QueuedInsertion> {
-        if paste_pending {
-            None
-        } else {
-            self.0.take()
-        }
-    }
-}
-
 fn capture_start_allowed(
     status: &AppStatus,
     paste_state: Option<PasteFlowState>,
@@ -762,11 +689,8 @@ pub struct Runtime {
     permission_setup_started: bool,
     updater_timer: Option<ScheduledTimer>,
     permission_timer: Option<ScheduledTimer>,
-    insertion_timer: Option<ScheduledTimer>,
     error_timer: Option<ScheduledTimer>,
-    pending_insertion: Option<PasteFlow<LeasedTextInsertion>>,
-    insertion_queue: InsertionQueue,
-    accessibility_preparation_deadline: Option<Instant>,
+    insertion: InsertionRuntime,
     applied_permissions: PermissionSnapshot,
     microphone_permissions: MicrophonePermissionRuntime,
     tap_needs_retry: bool,
@@ -911,11 +835,8 @@ impl Runtime {
             permission_setup_started: false,
             updater_timer: None,
             permission_timer: None,
-            insertion_timer: None,
             error_timer: None,
-            pending_insertion: None,
-            insertion_queue: InsertionQueue::default(),
-            accessibility_preparation_deadline: None,
+            insertion: InsertionRuntime::default(),
             applied_permissions: PermissionSnapshot::default(),
             microphone_permissions: MicrophonePermissionRuntime::default(),
             tap_needs_retry: false,
@@ -1311,10 +1232,6 @@ impl Runtime {
         }
     }
 
-    fn clipboard_busy(&self) -> bool {
-        self.pending_insertion.is_some() || self.insertion_queue.0.is_some()
-    }
-
     fn render_updater_menu(&self) {
         let open_enabled = updater_open_allowed(self.controller.status(), self.clipboard_busy());
         self.menu.render_updater(
@@ -1333,7 +1250,7 @@ impl Runtime {
         self.menu_readiness.set_ready(false);
         self.dictation_capture.abandon();
         self.recognition.generation = None;
-        self.insertion_queue.0 = None;
+        self.insertion.queue.0 = None;
         self.preflight = HotkeyPreflight::default();
         self.capture.audio_preparation.stop();
         self.capture.recorder.abort();
@@ -1343,8 +1260,8 @@ impl Runtime {
         cancel_timer(&self.run_loop, &mut self.permission_timer);
         cancel_timer(&self.run_loop, &mut self.updater_timer);
         cancel_timer(&self.run_loop, &mut self.error_timer);
-        cancel_timer(&self.run_loop, &mut self.insertion_timer);
-        if let Some(mut flow) = self.pending_insertion.take() {
+        cancel_timer(&self.run_loop, &mut self.insertion.timer);
+        if let Some(mut flow) = self.insertion.pending.take() {
             if flow.restore_on_shutdown().is_err() {
                 tracing::warn!(error_category = "pasteboard_restore_on_shutdown");
             }
@@ -1357,7 +1274,7 @@ impl Runtime {
         if self.asr_shutdown.started.is_none()
             && self.orderly_quit.take_if_ready(
                 self.controller.status(),
-                self.pending_insertion.is_some() || self.insertion_queue.0.is_some(),
+                self.insertion.pending.is_some() || self.insertion.queue.0.is_some(),
             )
         {
             self.begin_shutdown();
@@ -1425,8 +1342,8 @@ impl Runtime {
                 }
                 if capture_start_allowed(
                     self.controller.status(),
-                    self.pending_insertion.as_ref().map(|flow| flow.state),
-                    self.insertion_queue.0.is_some(),
+                    self.insertion.pending.as_ref().map(|flow| flow.state),
+                    self.insertion.queue.0.is_some(),
                 ) {
                     self.dispatch(AppEvent::TriggerPressed);
                 }
@@ -1654,12 +1571,12 @@ impl Runtime {
             self.preflight.paste = None;
             self.preflight.restored = None;
         }
-        self.insertion_queue
+        self.insertion.queue
             .discard_unless_current(&self.dictation_capture, self.controller.status());
         self.menu_readiness.set_ready(capture_start_allowed(
             self.controller.status(),
-            self.pending_insertion.as_ref().map(|flow| flow.state),
-            self.insertion_queue.0.is_some(),
+            self.insertion.pending.as_ref().map(|flow| flow.state),
+            self.insertion.queue.0.is_some(),
         ));
         self.assignment
             .cancel_unless_ready(self.controller.status(), &self.hotkey_control);
@@ -1709,17 +1626,7 @@ impl Runtime {
             Effect::AbortCapture => self.abort_capture(),
             Effect::FinishCaptureAfter { delay_ms } => self.finish_capture_after(delay_ms),
             Effect::Recognize(samples) => self.recognize(samples),
-            Effect::InsertText(text) => {
-                let queued = QueuedInsertion {
-                    generation: self.dictation_capture.generation(),
-                    text,
-                    append_space: self.output_preferences.current().append_space,
-                };
-                if !self.insertion_queue.park(queued) {
-                    tracing::error!(error_category = "insertion_queue_occupied");
-                }
-                self.drain_insertion_queue();
-            }
+            Effect::InsertText(text) => self.enqueue_insertion(text),
             Effect::ScheduleErrorReset { delay_ms } => {
                 self.replace_error_timer(delay_ms);
             }
@@ -1735,112 +1642,6 @@ impl Runtime {
             TimerKind::ResetError,
             delay_ms,
         ));
-    }
-
-    fn replace_insertion_timer(&mut self, kind: TimerKind, delay_ms: u64) {
-        cancel_timer(&self.run_loop, &mut self.insertion_timer);
-        self.insertion_timer = Some(ScheduledTimer::new(
-            &self.run_loop,
-            self.timer_events.clone(),
-            self.notifier.clone(),
-            kind,
-            delay_ms,
-        ));
-    }
-
-    fn drain_insertion_queue(&mut self) {
-        self.insertion_queue
-            .discard_unless_current(&self.dictation_capture, self.controller.status());
-        if self.asr_shutdown.started.is_some() {
-            return;
-        }
-        let now = Instant::now();
-        let (queued, probe_lease) = match self.insertion_queue.take_with_probe(
-            self.pending_insertion.is_some(),
-            self.accessibility_preparation_deadline,
-            now,
-            crate::accessibility_preparation::try_acquire_insertion_probe,
-        ) {
-            ProbeAdmission::Idle => return,
-            ProbeAdmission::Retry => {
-                // Existing one-entry queue remains untouched. Never wait for AX
-                // on the main loop or start a second clipboard transaction.
-                let remaining_ms = self
-                    .accessibility_preparation_deadline
-                    .unwrap()
-                    .saturating_duration_since(now)
-                    .as_millis();
-                self.replace_insertion_timer(
-                    TimerKind::RetryInsertion,
-                    remaining_ms.clamp(1, u128::from(INSERTION_PROBE_RETRY_MS)) as u64,
-                );
-                return;
-            }
-            ProbeAdmission::TimedOut(generation) => {
-                cancel_timer(&self.run_loop, &mut self.insertion_timer);
-                self.handle_paste_outcome(
-                    generation,
-                    PasteOutcome::PasteFailed(InsertError::accessibility(
-                        "preparation_busy_timeout",
-                        None,
-                        None,
-                    )),
-                );
-                return;
-            }
-            ProbeAdmission::Ready(queued, lease) => (queued, lease),
-        };
-        self.accessibility_preparation_deadline = None;
-        let started = Instant::now();
-        let insertion = text_inserter::begin(&queued.text, queued.append_space);
-        performance_diagnostics::log(
-            performance_diagnostics::INSERTION_PREPARATION,
-            started.elapsed(),
-            if insertion.is_ok() { "ok" } else { "error" },
-        );
-        match insertion {
-            Ok(insertion) => {
-                let insertion = ProbeLeasedInsertion::new(insertion, probe_lease);
-                let flow = PasteFlow::begin(
-                    queued.generation,
-                    insertion,
-                    self.output_preferences.current().restore_delay,
-                    self,
-                );
-                self.pending_insertion = Some(flow);
-                self.render_updater_menu();
-            }
-            Err(error) => {
-                drop(probe_lease);
-                self.handle_paste_outcome(queued.generation, PasteOutcome::PasteFailed(error))
-            }
-        }
-    }
-
-    fn advance_pending_paste(&mut self, kind: TimerKind) {
-        let Some(mut flow) = self.pending_insertion.take() else {
-            return;
-        };
-        if !flow.expects_timer(kind) {
-            self.pending_insertion = Some(flow);
-            return;
-        }
-        cancel_timer(&self.run_loop, &mut self.insertion_timer);
-        let generation = flow.generation;
-        let outcome = flow.handle_timer(kind, self);
-        if flow.is_finished() {
-            // A failed restore can retry in Drop. Finish that ownership scope
-            // before taking the next snapshot or mutating the clipboard again.
-            drop(flow);
-        } else {
-            self.pending_insertion = Some(flow);
-        }
-        if let Some(outcome) = outcome {
-            self.handle_paste_outcome(generation, outcome);
-        }
-        self.drain_insertion_queue();
-        self.render_updater_menu();
-        self.try_orderly_quit();
     }
 
     fn handle_paste_outcome(&mut self, generation: u64, outcome: PasteOutcome) {
@@ -1936,23 +1737,6 @@ fn reset_hotkey_before_drop_notified(
     }
 }
 
-impl PasteFlowBoundary for Runtime {
-    fn schedule(&mut self, kind: TimerKind, delay_ms: u64) {
-        self.replace_insertion_timer(kind, delay_ms);
-    }
-}
-
-fn log_text_insertion_error(error: InsertError) {
-    tracing::warn!(
-        error_category = "text_insertion",
-        error_kind = error.kind(),
-        diagnostic_stage = ?error.diagnostic_stage(),
-        ax_attribute = ?error.ax_attribute(),
-        ax_error_code = ?error.ax_error_code(),
-        error = %error,
-    );
-}
-
 impl Drop for Runtime {
     fn drop(&mut self) {
         self.event_source.close();
@@ -1963,10 +1747,10 @@ impl Drop for Runtime {
         cancel_timer(&self.run_loop, &mut self.permission_timer);
         cancel_timer(&self.run_loop, &mut self.capture.finish_timer);
         cancel_timer(&self.run_loop, &mut self.capture.capture_limit_timer);
-        cancel_timer(&self.run_loop, &mut self.insertion_timer);
+        cancel_timer(&self.run_loop, &mut self.insertion.timer);
         cancel_timer(&self.run_loop, &mut self.error_timer);
         self.timer_events.borrow_mut().clear();
-        if let Some(mut flow) = self.pending_insertion.take() {
+        if let Some(mut flow) = self.insertion.pending.take() {
             if flow.restore_on_shutdown().is_err() {
                 tracing::warn!(error_category = "pasteboard_restore_on_shutdown");
             }

@@ -29,7 +29,7 @@ impl Runtime {
         match capture_start_result_event(self.capture.recorder.start(), &self.hotkey_control) {
             Ok(()) => {
                 remember_preparation_deadline(
-                    &mut self.accessibility_preparation_deadline,
+                    &mut self.insertion.preparation_deadline,
                     crate::accessibility_preparation::prepare_focused_application(),
                 );
                 self.replace_capture_limit_timer(MAX_CAPTURE_MS);
