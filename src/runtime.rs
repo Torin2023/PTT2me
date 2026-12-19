@@ -1,3 +1,9 @@
+mod preferences;
+
+#[cfg(test)]
+use preferences::apply_output_menu_command;
+use preferences::{AssignmentTracker, RuntimePreferences};
+
 mod permissions;
 mod startup;
 
@@ -98,119 +104,6 @@ use crate::updater_runtime::{
 const SMOKE_MODEL_TIMEOUT: Duration = Duration::from_secs(180);
 const SMOKE_CHILD_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const SMOKE_TIMEOUT_EXIT_CODE: i32 = 124;
-
-struct RuntimePreferences<R: RawPreferenceStore> {
-    current: Preferences,
-    repository: PreferenceRepository<R>,
-}
-
-impl<R: RawPreferenceStore> RuntimePreferences<R> {
-    fn new(current: Preferences, repository: PreferenceRepository<R>) -> Self {
-        Self {
-            current,
-            repository,
-        }
-    }
-
-    fn current(&self) -> Preferences {
-        self.current
-    }
-
-    // The live UI splits mutation from persistence so menu and gate state are
-    // updated before synchronous user-defaults I/O; this combined form is the
-    // repository-level command contract exercised by the focused unit test.
-    #[allow(dead_code)]
-    fn apply(&mut self, command: MenuCommand) -> Result<(), ()> {
-        self.apply_in_memory(command)?;
-        self.persist().map_err(|_| ())
-    }
-
-    fn apply_in_memory(&mut self, command: MenuCommand) -> Result<(), ()> {
-        match command {
-            MenuCommand::ResetTrigger => self.current.trigger = TriggerKey::FnGlobe,
-            MenuCommand::SetThreshold(threshold) => self.current.threshold = threshold,
-            MenuCommand::BeginTriggerAssignment { .. }
-            | MenuCommand::SetAppendSpace(_)
-            | MenuCommand::SetClipboardRestoreDelay(_)
-            | MenuCommand::SetAsrProfile(_)
-            | MenuCommand::Boundary(_) => return Err(()),
-        }
-        Ok(())
-    }
-
-    fn select_trigger(&mut self, trigger: TriggerKey) {
-        self.current.trigger = trigger;
-    }
-
-    fn persist(&mut self) -> Result<(), PreferenceError> {
-        self.repository.save(self.current)
-    }
-
-    #[cfg(test)]
-    fn saved(&self) -> Preferences {
-        self.repository.load()
-    }
-}
-
-fn apply_output_menu_command<R: RawOutputPreferenceStore>(
-    command: MenuCommand,
-    preferences: &mut OutputPreferenceController<R>,
-) -> Result<(), OutputPreferenceError> {
-    match command {
-        MenuCommand::SetAppendSpace(value) => preferences.set_append_space(value),
-        MenuCommand::SetClipboardRestoreDelay(value) => preferences.set_restore_delay(value),
-        _ => Ok(()),
-    }
-}
-
-#[derive(Default)]
-struct AssignmentTracker {
-    active_epoch: Option<AssignmentEpoch>,
-}
-
-impl AssignmentTracker {
-    fn begin(&mut self, epoch: AssignmentEpoch) {
-        self.active_epoch = Some(epoch);
-    }
-
-    fn cancel_unless_ready(&mut self, status: &AppStatus, control: &HotkeyControl) {
-        if status == &AppStatus::Ready {
-            return;
-        }
-        if let Some(epoch) = self.active_epoch.take() {
-            control.cancel_assignment(epoch);
-        }
-        control.cancel_current_assignment();
-    }
-
-    fn accept_selection(
-        &mut self,
-        trigger: TriggerKey,
-        epoch: AssignmentEpoch,
-        status: &AppStatus,
-    ) -> Option<TriggerKey> {
-        if status == &AppStatus::Ready && self.active_epoch == Some(epoch) {
-            self.active_epoch = None;
-            Some(trigger)
-        } else {
-            None
-        }
-    }
-
-    fn accept_cancellation(&mut self, epoch: AssignmentEpoch) -> bool {
-        if self.active_epoch == Some(epoch) {
-            self.active_epoch = None;
-            true
-        } else {
-            false
-        }
-    }
-
-    #[cfg(test)]
-    fn is_active(&self) -> bool {
-        self.active_epoch.is_some()
-    }
-}
 
 const fn is_dictation_in_flight(status: &AppStatus) -> bool {
     matches!(status, AppStatus::Recording | AppStatus::Recognizing)
@@ -1019,67 +912,7 @@ impl Runtime {
             }
             return;
         }
-        if command == MenuCommand::ResetTrigger {
-            let pending_epoch =
-                self.preflight
-                    .assignment
-                    .as_ref()
-                    .and_then(|(_, signal)| match signal {
-                        HotkeySignal::AssignmentSelected { epoch, .. }
-                        | HotkeySignal::AssignmentCancelled { epoch } => Some(*epoch),
-                        _ => None,
-                    });
-            if pending_epoch.is_some() && pending_epoch == self.assignment.active_epoch {
-                self.preflight.assignment = None;
-                self.notifier.notify();
-            }
-            self.assignment.active_epoch = None;
-        }
-        if let MenuCommand::BeginTriggerAssignment { epoch } = command {
-            if self.controller.status() == &AppStatus::Ready {
-                self.assignment.begin(epoch);
-                self.menu.render_assignment();
-            } else {
-                self.hotkey_control.cancel_assignment(epoch);
-            }
-            return;
-        }
-
-        if matches!(
-            command,
-            MenuCommand::SetAppendSpace(_) | MenuCommand::SetClipboardRestoreDelay(_)
-        ) {
-            if apply_output_menu_command(command, &mut self.output_preferences).is_err() {
-                tracing::warn!(error_category = "output_preference_persistence");
-            }
-            self.menu
-                .render_append_space(self.output_preferences.current().append_space);
-            self.menu
-                .render_clipboard_restore_delay(self.output_preferences.current().restore_delay);
-            return;
-        }
-
-        if let MenuCommand::SetAsrProfile(profile) = command {
-            if self.asr_preferences.select(profile).is_err() {
-                tracing::warn!(error_category = "asr_profile_persistence");
-            }
-            self.menu
-                .render_asr_profile(self.asr_preferences.snapshot());
-            return;
-        }
-
-        if self.preferences.apply_in_memory(command).is_ok() {
-            self.publish_preferences();
-        }
-    }
-
-    fn publish_preferences(&mut self) {
-        let preferences = self.preferences.current();
-        self.menu.render_preferences(preferences);
-        self.hotkey_control.set_preferences(preferences);
-        if self.preferences.persist().is_err() {
-            tracing::warn!(error_category = "preference_persistence");
-        }
+        self.handle_preference_command(command);
     }
 
     fn dispatch(&mut self, event: AppEvent) {
