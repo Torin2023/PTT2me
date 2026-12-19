@@ -133,7 +133,7 @@ fn digest_file(path: &Path) -> Result<String, ReleaseManifestError> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(crate::digest_format::sha256_hex(hasher.finalize()))
 }
 
 #[cfg(test)]

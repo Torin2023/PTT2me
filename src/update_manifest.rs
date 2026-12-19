@@ -243,7 +243,7 @@ pub fn verify_artifact(
     if total != artifact.size {
         return Err(ManifestError::ArtifactSizeMismatch);
     }
-    let digest = format!("{:x}", hasher.finalize());
+    let digest = crate::digest_format::sha256_hex(hasher.finalize());
     if digest != artifact.sha256 {
         return Err(ManifestError::ArtifactDigestMismatch);
     }
