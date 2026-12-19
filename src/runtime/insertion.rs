@@ -102,6 +102,23 @@ impl<I: PasteInsertion> InsertionRuntime<I> {
         }
     }
 
+    fn admit<G>(&mut self, now: Instant, acquire: impl FnOnce() -> Option<G>) -> ProbeAdmission<G> {
+        let admission = self.queue.take_with_probe(
+            self.pending.is_some(),
+            self.preparation_deadline,
+            now,
+            acquire,
+        );
+        if matches!(admission, ProbeAdmission::Ready(..)) {
+            self.preparation_deadline = None;
+        }
+        admission
+    }
+
+    fn take_due(&mut self, kind: TimerKind) -> Option<PasteFlow<I>> {
+        self.pending.take_if(|flow| flow.expects_timer(kind))
+    }
+
     pub(super) fn discard_unless_current(
         &mut self,
         capture: &DictationCapture,
@@ -169,9 +186,7 @@ impl Runtime {
             return;
         }
         let now = Instant::now();
-        let (queued, probe_lease) = match self.insertion.queue.take_with_probe(
-            self.insertion.pending.is_some(),
-            self.insertion.preparation_deadline,
+        let (queued, probe_lease) = match self.insertion.admit(
             now,
             crate::accessibility_preparation::try_acquire_insertion_probe,
         ) {
@@ -205,7 +220,6 @@ impl Runtime {
             }
             ProbeAdmission::Ready(queued, lease) => (queued, lease),
         };
-        self.insertion.preparation_deadline = None;
         let started = Instant::now();
         let insertion = text_inserter::begin(&queued.text, queued.append_space);
         performance_diagnostics::log(
@@ -233,11 +247,7 @@ impl Runtime {
     }
 
     pub(super) fn advance_pending_paste(&mut self, kind: TimerKind) {
-        let Some(flow) = self
-            .insertion
-            .pending
-            .take_if(|flow| flow.expects_timer(kind))
-        else {
+        let Some(flow) = self.insertion.take_due(kind) else {
             return;
         };
         cancel_timer(&self.run_loop, &mut self.insertion.timer);
@@ -269,3 +279,7 @@ pub(super) fn log_text_insertion_error(error: InsertError) {
         error = %error,
     );
 }
+
+#[cfg(test)]
+#[path = "insertion_tests.rs"]
+mod tests;

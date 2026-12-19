@@ -88,16 +88,32 @@ pub(super) fn pump_until_cleanup_guarded<T, G>(
     }
 }
 
+// Retire foreground work before stopping producers. Their already queued
+// completions and keyboard markers must not publish text or reopen an update.
+fn discard_pending_dictation(
+    capture: &mut DictationCapture,
+    asr_generation: &mut Option<u64>,
+    queue: &mut InsertionQueue,
+    preflight: &mut HotkeyPreflight,
+) {
+    capture.abandon();
+    *asr_generation = None;
+    queue.0 = None;
+    *preflight = HotkeyPreflight::default();
+}
+
 impl Runtime {
     pub(super) fn begin_shutdown(&mut self) {
         if !self.asr_shutdown.begin(Instant::now()) {
             return;
         }
         self.menu_readiness.set_ready(false);
-        self.dictation_capture.abandon();
-        self.recognition.generation = None;
-        self.insertion.queue.0 = None;
-        self.preflight = HotkeyPreflight::default();
+        discard_pending_dictation(
+            &mut self.dictation_capture,
+            &mut self.recognition.generation,
+            &mut self.insertion.queue,
+            &mut self.preflight,
+        );
         self.capture.audio_preparation.stop();
         self.capture.recorder.abort();
         self.hotkey.take();
@@ -162,6 +178,80 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_discards_both_outcomes_before_the_keyboard_boundary() {
+        let mut capture = DictationCapture::default();
+        capture.begin();
+        let generation = capture.expect_preparation().unwrap();
+        assert!(capture.accept(generation, &AppStatus::Recognizing));
+        let mut asr_generation = Some(generation);
+        assert!(capture.accept_recognition(asr_generation.take()));
+        let mut preflight = HotkeyPreflight::default();
+        let marker = preflight.marker();
+        preflight.await_paste(marker, generation, PasteOutcome::Delivered);
+        assert!(preflight
+            .defer_restore(
+                generation,
+                PasteOutcome::Restored(Err(InsertError::PasteboardRestore))
+            )
+            .is_none());
+        discard_pending_dictation(
+            &mut capture,
+            &mut asr_generation,
+            &mut InsertionQueue::default(),
+            &mut preflight,
+        );
+        assert!(preflight.take_paste(marker).is_none());
+    }
+
+    #[test]
+    fn shutdown_invalidates_late_audio_recognition_and_keyboard_markers() {
+        for phase in [
+            CapturePhase::Recording,
+            CapturePhase::Preparing,
+            CapturePhase::Submitted,
+            CapturePhase::Inserting,
+        ] {
+            let mut capture = DictationCapture::default();
+            capture.begin();
+            let generation = capture.generation();
+            if phase != CapturePhase::Recording {
+                assert_eq!(capture.expect_preparation(), Some(generation));
+            }
+            let mut asr_generation = None;
+            if matches!(phase, CapturePhase::Submitted | CapturePhase::Inserting) {
+                assert!(capture.accept(generation, &AppStatus::Recognizing));
+                asr_generation = Some(generation);
+            }
+            let mut queue = InsertionQueue::default();
+            if phase == CapturePhase::Inserting {
+                assert!(capture.accept_recognition(asr_generation.take()));
+                assert!(queue.park(QueuedInsertion {
+                    generation,
+                    text: "queued".into(),
+                    append_space: false
+                }));
+            }
+            assert!(capture.phase() == &phase);
+            let mut preflight = HotkeyPreflight::default();
+            let marker = preflight.marker();
+            preflight.open = Some((marker, UpdaterState::Current));
+            discard_pending_dictation(
+                &mut capture,
+                &mut asr_generation,
+                &mut queue,
+                &mut preflight,
+            );
+            assert_ne!(capture.generation(), generation);
+            assert!(capture.expect_preparation().is_none());
+            assert!(!capture.accept(generation, &AppStatus::Recognizing));
+            assert!(!capture.accept_recognition(Some(generation)));
+            assert!(asr_generation.is_none());
+            assert!(queue.take_if_unblocked(false).is_none());
+            assert!(preflight.take_open(marker).is_none());
+        }
+    }
 
     #[test]
     fn shutdown_retry_does_not_extend_the_deadline() {

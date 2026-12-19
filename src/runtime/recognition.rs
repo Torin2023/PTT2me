@@ -52,19 +52,36 @@ impl RecognitionRuntime {
             }
         }
     }
-}
 
-impl Runtime {
-    pub(super) fn recognize(&mut self, samples: Vec<f32>) {
-        self.recognition.generation = Some(self.dictation_capture.generation());
+    fn transcribe(&mut self, generation: u64, samples: Vec<f32>) -> Result<(), AsrTaskError> {
+        self.generation = Some(generation);
         tracing::debug!(
             sample_count = samples.len(),
             lifecycle = "recognition_started"
         );
-        if let Err(error) = self.recognition.send(
+        self.send(
             AsrCommand::Transcribe(samples),
             performance_diagnostics::ASR_WORKER_TRANSCRIPTION,
-        ) {
+        )
+    }
+
+    fn transcription_event(
+        &mut self,
+        capture: &mut DictationCapture,
+        result: Result<String, String>,
+    ) -> Option<AppEvent> {
+        capture
+            .accept_recognition(self.generation.take())
+            .then_some(AppEvent::RecognitionFinished(result))
+    }
+}
+
+impl Runtime {
+    pub(super) fn recognize(&mut self, samples: Vec<f32>) {
+        if let Err(error) = self
+            .recognition
+            .transcribe(self.dictation_capture.generation(), samples)
+        {
             self.handle_asr_error(error);
         }
     }
@@ -98,11 +115,11 @@ impl Runtime {
             }
             Some(Ok(AsrEvent::Loaded(Err(_)))) => self.handle_asr_error(AsrTaskError::WorkerFailed),
             Some(Ok(AsrEvent::Recognized(result))) => {
-                if self
-                    .dictation_capture
-                    .accept_recognition(self.recognition.generation.take())
+                if let Some(event) = self
+                    .recognition
+                    .transcription_event(&mut self.dictation_capture, result)
                 {
-                    self.dispatch(AppEvent::RecognitionFinished(result));
+                    self.dispatch(event);
                 }
             }
             Some(Err(error)) => self.handle_asr_error(error),
@@ -143,6 +160,94 @@ impl Runtime {
                 TimerKind::AsrWatchdog,
                 delay,
             ));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stopped_recognition() -> RecognitionRuntime {
+        // No Load is sent, so the supervisor never launches a model process.
+        let mut task =
+            AsrTask::spawn_notified(EventNotifier::default(), crate::asr::AsrProfile::default());
+        task.stop();
+        RecognitionRuntime::new(task)
+    }
+
+    fn submit(capture: &mut DictationCapture) -> u64 {
+        capture.begin();
+        let generation = capture.expect_preparation().unwrap();
+        assert!(capture.accept(generation, &AppStatus::Recognizing));
+        generation
+    }
+
+    #[test]
+    fn failed_transcription_send_retires_identity_and_watchdog_before_cleanup() {
+        let mut op = stopped_recognition();
+        let mut capture = DictationCapture::default();
+        let generation = submit(&mut capture);
+        let run_loop = CFRunLoop::get_current();
+        let timer = ScheduledTimer::new(
+            &run_loop,
+            Rc::default(),
+            EventNotifier::default(),
+            TimerKind::AsrWatchdog,
+            60_000,
+        );
+        let token = timer.context.clone();
+        op.timer = Some(timer);
+        let now = Instant::now();
+        op.timer_deadline = Some(now + Duration::from_secs(60));
+        assert_eq!(
+            op.transcribe(generation, vec![0.1]),
+            Err(AsrTaskError::Disconnected)
+        );
+        assert!(op.phase_started.is_none());
+        op.invalidate(&run_loop);
+        assert!(op.generation.is_none());
+        assert!(!token.active.get());
+        assert!(op.timer.is_none() && op.timer_deadline.is_none());
+        assert_eq!(
+            asr_wake_deadline(
+                now,
+                op.task.next_deadline(),
+                true,
+                op.timer_deadline,
+                &mut op.cleanup_check_ms
+            ),
+            Some(now + Duration::from_millis(10))
+        );
+        assert!(op
+            .transcription_event(&mut capture, Ok("late".into()))
+            .is_none());
+    }
+
+    #[test]
+    fn only_the_current_submission_can_publish_one_transcription_event() {
+        let mut op = stopped_recognition();
+        let mut capture = DictationCapture::default();
+        for result in [
+            Ok("current".to_owned()),
+            Ok(String::new()),
+            Err("failure".to_owned()),
+        ] {
+            op.generation = Some(submit(&mut capture));
+            let current = submit(&mut capture);
+            assert!(op
+                .transcription_event(&mut capture, Ok("old".into()))
+                .is_none());
+            assert!(op.generation.is_none());
+            op.generation = Some(current);
+            assert_eq!(
+                op.transcription_event(&mut capture, result.clone()),
+                Some(AppEvent::RecognitionFinished(result))
+            );
+            assert!(op.generation.is_none());
+            assert!(op
+                .transcription_event(&mut capture, Ok("duplicate".into()))
+                .is_none());
         }
     }
 }
