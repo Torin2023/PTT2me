@@ -1,3 +1,17 @@
+mod permissions;
+mod startup;
+
+use permissions::{
+    DeferredTapState, MicrophonePermissionRuntime, SystemMicrophonePermissionBoundary, TapState,
+};
+#[cfg(test)]
+use startup::{
+    model_preparation_plan, spawn_model_preparation_notified, spawn_model_preparation_worker_with,
+    spawn_permission_migration_notified, spawn_permission_migration_worker_with,
+    ModelPreparationPlan,
+};
+use startup::{spawn_model_preparation_worker, ModelPreparationTask, PermissionMigrationTask};
+
 mod insertion;
 use insertion::*;
 mod paste_flow;
@@ -63,7 +77,8 @@ use crate::permission_migration::{
     PermissionMigrationRunError, PermissionMigrationSuccess, SystemPermissionMigrationStore,
 };
 use crate::permissions::{
-    self, MicrophoneAuthorization, MicrophonePermissionBoundary, MicrophonePermissionFlow,
+    self as os_permissions, MicrophoneAuthorization, MicrophonePermissionBoundary,
+    MicrophonePermissionFlow,
     SystemPermissionProbe,
 };
 use crate::preferences::{
@@ -83,162 +98,6 @@ use crate::updater_runtime::{
 const SMOKE_MODEL_TIMEOUT: Duration = Duration::from_secs(180);
 const SMOKE_CHILD_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const SMOKE_TIMEOUT_EXIT_CODE: i32 = 124;
-
-#[derive(Debug)]
-enum ModelPreparationPlan {
-    BeginPermissionMigration(ModelPaths),
-    Failed(ModelPreparationFailure),
-}
-
-impl ModelPreparationPlan {
-    const fn starts_permission_migration(&self) -> bool {
-        matches!(self, Self::BeginPermissionMigration(_))
-    }
-}
-
-fn model_preparation_plan(result: Result<VerifiedModel, ModelStoreError>) -> ModelPreparationPlan {
-    match result {
-        Ok(verified) => ModelPreparationPlan::BeginPermissionMigration(verified.into_paths()),
-        Err(ModelStoreError::RepairRequired) => {
-            ModelPreparationPlan::Failed(ModelPreparationFailure::RepairRequired)
-        }
-        Err(_) => ModelPreparationPlan::Failed(ModelPreparationFailure::Storage),
-    }
-}
-
-#[cfg(test)]
-fn spawn_model_preparation_worker_with<F>(
-    prepare: F,
-) -> (
-    Receiver<Result<VerifiedModel, ModelStoreError>>,
-    JoinHandle<()>,
-)
-where
-    F: FnOnce() -> Result<VerifiedModel, ModelStoreError> + Send + 'static,
-{
-    spawn_model_preparation_notified(prepare, EventNotifier::default())
-}
-fn spawn_model_preparation_notified<F>(
-    prepare: F,
-    notifier: EventNotifier,
-) -> (
-    Receiver<Result<VerifiedModel, ModelStoreError>>,
-    JoinHandle<()>,
-)
-where
-    F: FnOnce() -> Result<VerifiedModel, ModelStoreError> + Send + 'static,
-{
-    let (sender, receiver) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        let sender = TerminalSender::new(sender, notifier.clone());
-        notifier.send(&sender, prepare());
-    });
-    (receiver, worker)
-}
-fn spawn_model_preparation_worker(
-    notifier: EventNotifier,
-) -> (
-    Receiver<Result<VerifiedModel, ModelStoreError>>,
-    JoinHandle<()>,
-) {
-    spawn_model_preparation_notified(prepare_runtime_model, notifier)
-}
-
-/// Owns one preparation attempt. Dropping an unfinished task deliberately
-/// detaches its `JoinHandle`; the transactional model store is restart-safe,
-/// and AppKit teardown must never wait for model I/O.
-struct ModelPreparationTask {
-    events: Receiver<Result<VerifiedModel, ModelStoreError>>,
-    _worker: Option<JoinHandle<()>>,
-}
-
-impl ModelPreparationTask {
-    fn new(
-        events: Receiver<Result<VerifiedModel, ModelStoreError>>,
-        worker: JoinHandle<()>,
-    ) -> Self {
-        Self {
-            events,
-            _worker: Some(worker),
-        }
-    }
-
-    fn try_recv(&self) -> Result<Result<VerifiedModel, ModelStoreError>, TryRecvError> {
-        self.events.try_recv()
-    }
-}
-
-struct PermissionMigrationWorkerResult {
-    paths: ModelPaths,
-    migration: Result<PermissionMigrationSuccess, PermissionMigrationRunError>,
-}
-
-#[cfg(test)]
-fn spawn_permission_migration_worker_with<F>(
-    paths: ModelPaths,
-    migrate: F,
-) -> (Receiver<PermissionMigrationWorkerResult>, JoinHandle<()>)
-where
-    F: FnOnce() -> Result<PermissionMigrationSuccess, PermissionMigrationRunError> + Send + 'static,
-{
-    spawn_permission_migration_notified(paths, migrate, EventNotifier::default())
-}
-fn spawn_permission_migration_notified<F>(
-    paths: ModelPaths,
-    migrate: F,
-    notifier: EventNotifier,
-) -> (Receiver<PermissionMigrationWorkerResult>, JoinHandle<()>)
-where
-    F: FnOnce() -> Result<PermissionMigrationSuccess, PermissionMigrationRunError> + Send + 'static,
-{
-    let (sender, receiver) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        let sender = TerminalSender::new(sender, notifier.clone());
-        let migration = migrate();
-        notifier.send(
-            &sender,
-            PermissionMigrationWorkerResult { paths, migration },
-        );
-    });
-    (receiver, worker)
-}
-
-fn spawn_permission_migration_worker(
-    paths: ModelPaths,
-    notifier: EventNotifier,
-) -> (Receiver<PermissionMigrationWorkerResult>, JoinHandle<()>) {
-    spawn_permission_migration_notified(paths, run_system_permission_migration, notifier)
-}
-
-/// Owns one permission migration attempt. Dropping an unfinished task
-/// deliberately detaches its worker so AppKit teardown never waits for TCC.
-struct PermissionMigrationTask {
-    events: Receiver<PermissionMigrationWorkerResult>,
-    _worker: Option<JoinHandle<()>>,
-}
-
-impl PermissionMigrationTask {
-    fn new(events: Receiver<PermissionMigrationWorkerResult>, worker: JoinHandle<()>) -> Self {
-        Self {
-            events,
-            _worker: Some(worker),
-        }
-    }
-
-    fn try_recv(&self) -> Result<PermissionMigrationWorkerResult, TryRecvError> {
-        self.events.try_recv()
-    }
-}
-
-fn prepare_runtime_model() -> Result<VerifiedModel, ModelStoreError> {
-    let application_support = application_support_root()?;
-    let executable =
-        std::env::current_exe().map_err(|error| ModelStoreError::Environment(error.to_string()))?;
-    let resources =
-        resources_dir_from_executable(&executable).map_err(ModelStoreError::Environment)?;
-    let bundled = bundled_model_directory(&resources);
-    resolve_model(&application_support, Some(&bundled))
-}
 
 struct RuntimePreferences<R: RawPreferenceStore> {
     current: Preferences,
@@ -301,112 +160,6 @@ fn apply_output_menu_command<R: RawOutputPreferenceStore>(
         MenuCommand::SetAppendSpace(value) => preferences.set_append_space(value),
         MenuCommand::SetClipboardRestoreDelay(value) => preferences.set_restore_delay(value),
         _ => Ok(()),
-    }
-}
-
-struct MicrophonePermissionRuntime {
-    flow: MicrophonePermissionFlow,
-    completion_sender: Sender<()>,
-    completions: Receiver<()>,
-}
-
-impl Default for MicrophonePermissionRuntime {
-    fn default() -> Self {
-        let (completion_sender, completions) = mpsc::channel();
-        Self {
-            flow: MicrophonePermissionFlow::default(),
-            completion_sender,
-            completions,
-        }
-    }
-}
-
-impl MicrophonePermissionRuntime {
-    fn completion_sender(&self) -> Sender<()> {
-        self.completion_sender.clone()
-    }
-
-    fn permission_needed(
-        &mut self,
-        authorization: MicrophoneAuthorization,
-        boundary: &mut impl MicrophonePermissionBoundary,
-    ) {
-        self.flow.permission_needed(authorization, boundary);
-    }
-
-    fn drain_completions(
-        &mut self,
-        mut authorization: impl FnMut() -> MicrophoneAuthorization,
-        boundary: &mut impl MicrophonePermissionBoundary,
-    ) -> bool {
-        if self.completions.try_recv().is_err() {
-            return false;
-        }
-        self.flow.request_completed(authorization(), boundary);
-        true
-    }
-}
-
-struct SystemMicrophonePermissionBoundary {
-    notifier: EventNotifier,
-    completion_sender: Sender<()>,
-}
-
-impl SystemMicrophonePermissionBoundary {
-    fn completion(&self) -> impl Fn() + Send + Sync + 'static {
-        let completion_sender = self.completion_sender.clone();
-        let notifier = self.notifier.clone();
-        move || {
-            notifier.send(&completion_sender, ());
-        }
-    }
-}
-impl MicrophonePermissionBoundary for SystemMicrophonePermissionBoundary {
-    fn request_access(&mut self) -> bool {
-        permissions::request_microphone_access(self.completion())
-    }
-
-    fn open_settings(&mut self) -> bool {
-        permissions::open_settings(crate::state::PermissionKind::Microphone)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TapState {
-    Lost,
-    Restored,
-}
-
-impl TapState {
-    const fn event(self) -> AppEvent {
-        match self {
-            Self::Lost => AppEvent::EventTapLost,
-            Self::Restored => AppEvent::EventTapRestored,
-        }
-    }
-}
-
-#[derive(Default)]
-struct DeferredTapState {
-    pending: Option<TapState>,
-}
-
-impl DeferredTapState {
-    fn observe(&mut self, status: &AppStatus, state: TapState) -> Option<AppEvent> {
-        if is_dictation_in_flight(status) {
-            self.pending = Some(state);
-            None
-        } else {
-            Some(state.event())
-        }
-    }
-
-    fn take_when_idle(&mut self, status: &AppStatus) -> Option<AppEvent> {
-        if is_dictation_in_flight(status) {
-            None
-        } else {
-            self.pending.take().map(TapState::event)
-        }
     }
 }
 
@@ -879,12 +632,6 @@ impl Runtime {
         self.render_updater_menu();
     }
 
-    fn start_permission_setup(&mut self) {
-        self.permission_setup_started = true;
-        self.permission_retry.restart();
-        self.poll_permissions();
-    }
-
     fn handle_timer(&mut self, kind: TimerKind) {
         match kind {
             TimerKind::AsrWatchdog => {
@@ -1024,116 +771,6 @@ impl Runtime {
         }
     }
 
-    fn drain_model_preparation(&mut self) -> bool {
-        let received = self
-            .model_preparation
-            .as_ref()
-            .map(ModelPreparationTask::try_recv);
-        let result = match received {
-            Some(Ok(result)) => Some(result),
-            Some(Err(TryRecvError::Disconnected)) => Some(Err(ModelStoreError::Environment(
-                "model preparation worker disconnected".to_owned(),
-            ))),
-            Some(Err(TryRecvError::Empty)) | None => None,
-        };
-        let Some(result) = result else {
-            return false;
-        };
-
-        self.model_preparation.take();
-
-        let plan = model_preparation_plan(result);
-        debug_assert_eq!(
-            plan.starts_permission_migration(),
-            matches!(&plan, ModelPreparationPlan::BeginPermissionMigration(_))
-        );
-        match plan {
-            ModelPreparationPlan::BeginPermissionMigration(paths) => {
-                self.begin_permission_migration(paths);
-            }
-            ModelPreparationPlan::Failed(failure) => {
-                self.dispatch(AppEvent::ModelPreparationFailed(failure));
-            }
-        }
-        true
-    }
-
-    fn begin_permission_migration(&mut self, paths: ModelPaths) {
-        if self.permission_migration.is_some() {
-            return;
-        }
-        self.dispatch(AppEvent::PermissionMigrationStarted);
-        self.prepared_model_paths = Some(paths.clone());
-        let (events, worker) = spawn_permission_migration_worker(paths, self.notifier.clone());
-        self.permission_migration = Some(PermissionMigrationTask::new(events, worker));
-    }
-
-    fn retry_permission_migration(&mut self) {
-        if self.permission_migration.is_some() {
-            return;
-        }
-        let Some(paths) = self.prepared_model_paths.take() else {
-            return;
-        };
-        self.begin_permission_migration(paths);
-    }
-
-    fn drain_permission_migration(&mut self) -> bool {
-        let received = self
-            .permission_migration
-            .as_ref()
-            .map(PermissionMigrationTask::try_recv);
-        let completed = match received {
-            Some(Ok(result)) => Some(Some(result)),
-            Some(Err(TryRecvError::Disconnected)) => Some(None),
-            Some(Err(TryRecvError::Empty)) | None => None,
-        };
-        let Some(completed) = completed else {
-            return false;
-        };
-
-        self.permission_migration.take();
-
-        let Some(result) = completed else {
-            tracing::error!(error_category = "permission_migration_worker_disconnected");
-            self.dispatch(AppEvent::PermissionMigrationFailed);
-            return true;
-        };
-        match result.migration {
-            Ok(success) => {
-                self.prepared_model_paths = None;
-                self.permission_build_identity = match success {
-                    PermissionMigrationSuccess::Release(identity) => Some(identity),
-                    PermissionMigrationSuccess::DevelopmentBypass => None,
-                };
-                self.dispatch(AppEvent::PermissionMigrationCompleted);
-                self.start_permission_setup();
-                self.asr_recovery.paths = Some(result.paths.clone());
-                if let Err(error) = self.recognition.send(
-                    AsrCommand::Load(result.paths),
-                    performance_diagnostics::ASR_WORKER_LOAD,
-                ) {
-                    self.handle_asr_error(error);
-                }
-            }
-            Err(error) => {
-                tracing::error!(error = ?error, error_category = "permission_migration");
-                self.prepared_model_paths = Some(result.paths);
-                self.dispatch(AppEvent::PermissionMigrationFailed);
-            }
-        }
-        true
-    }
-
-    fn begin_model_preparation(&mut self) {
-        if self.model_preparation.is_some() {
-            return;
-        }
-        self.dispatch(AppEvent::ModelPreparationStarted);
-        let (events, worker) = spawn_model_preparation_worker(self.notifier.clone());
-        self.model_preparation = Some(ModelPreparationTask::new(events, worker));
-    }
-
     fn drain_menu_actions(&mut self) -> bool {
         let Some(action) = self.menu.take_action() else {
             return false;
@@ -1147,7 +784,7 @@ impl Runtime {
             }
             MenuAction::OpenPermission(permission) => {
                 self.refresh_permissions_from_interaction();
-                if !permissions::open_settings(permission) {
+                if !os_permissions::open_settings(permission) {
                     tracing::warn!(error_category = "open_permission_settings");
                 }
             }
@@ -1315,21 +952,6 @@ impl Runtime {
         cleaned
     }
 
-    fn drain_microphone_permission_completions(&mut self) -> bool {
-        let mut boundary = SystemMicrophonePermissionBoundary {
-            notifier: self.notifier.clone(),
-            completion_sender: self.microphone_permissions.completion_sender(),
-        };
-        let should_repoll = self.microphone_permissions.drain_completions(
-            SystemPermissionProbe::microphone_authorization,
-            &mut boundary,
-        );
-        if should_repoll {
-            self.refresh_permissions_from_interaction();
-        }
-        should_repoll
-    }
-
     fn handle_hotkey(&mut self, signal: HotkeySignal) {
         match signal {
             HotkeySignal::Boundary(marker) => self.complete_hotkey_preflight(marker),
@@ -1460,97 +1082,6 @@ impl Runtime {
         }
     }
 
-    fn refresh_permissions_from_interaction(&mut self) {
-        self.permission_retry.restart();
-        self.poll_permissions();
-    }
-
-    fn poll_permissions(&mut self) {
-        if !self.permission_setup_started || self.asr_shutdown.started.is_some() {
-            return;
-        }
-        cancel_timer(&self.run_loop, &mut self.permission_timer);
-        let permissions = SystemPermissionProbe::check();
-        if let Some(identity) = self.permission_build_identity.as_ref() {
-            let mut marker_store = SystemPermissionMigrationStore::standard();
-            if persist_setup_completion_if_granted(identity, permissions, &mut marker_store)
-                .is_err()
-            {
-                tracing::warn!(error_category = "permission_setup_marker_persistence");
-            }
-        }
-        if permissions.microphone {
-            let mut boundary = SystemMicrophonePermissionBoundary {
-                notifier: self.notifier.clone(),
-                completion_sender: self.microphone_permissions.completion_sender(),
-            };
-            self.microphone_permissions
-                .permission_needed(MicrophoneAuthorization::Authorized, &mut boundary);
-        }
-        let may_change_idle_state = !matches!(
-            self.controller.status(),
-            AppStatus::Recording | AppStatus::Recognizing
-        );
-        if permissions != self.applied_permissions && may_change_idle_state {
-            self.applied_permissions = permissions;
-            self.dispatch(AppEvent::PermissionsChanged(permissions));
-        }
-
-        if !permissions.input_monitoring {
-            self.tap_needs_retry = false;
-            reset_hotkey_before_drop_notified(
-                &self.hotkey_control,
-                &self.hotkey_sender,
-                &self.notifier,
-            );
-            self.hotkey.take();
-            self.schedule_permission_retry(permissions);
-            return;
-        }
-
-        if self.tap_needs_retry {
-            reset_hotkey_before_drop_notified(
-                &self.hotkey_control,
-                &self.hotkey_sender,
-                &self.notifier,
-            );
-            self.hotkey.take();
-        }
-        if self.hotkey.is_none() {
-            match HotkeyListener::install_notified(
-                self.hotkey_sender.clone(),
-                self.hotkey_control.clone(),
-                self.notifier.clone(),
-            ) {
-                Ok(listener) => {
-                    self.hotkey = Some(listener);
-                    self.tap_needs_retry = false;
-                    self.observe_tap_state(TapState::Restored);
-                }
-                Err(_) => {
-                    self.tap_needs_retry = true;
-                    self.observe_tap_state(TapState::Lost);
-                }
-            }
-        }
-        self.schedule_permission_retry(permissions);
-    }
-
-    fn schedule_permission_retry(&mut self, permissions: PermissionSnapshot) {
-        if let Some(delay) = self
-            .permission_retry
-            .next(permissions != PermissionSnapshot::all() || self.tap_needs_retry)
-        {
-            self.permission_timer = Some(ScheduledTimer::new(
-                &self.run_loop,
-                self.timer_events.clone(),
-                self.notifier.clone(),
-                TimerKind::PollPermissions,
-                delay,
-            ));
-        }
-    }
-
     fn dispatch(&mut self, event: AppEvent) {
         let effects = self.controller.handle(event);
         if self
@@ -1589,24 +1120,6 @@ impl Runtime {
         self.flush_deferred_tap_state();
     }
 
-    fn observe_tap_state(&mut self, state: TapState) {
-        if let Some(event) = self
-            .deferred_tap_state
-            .observe(self.controller.status(), state)
-        {
-            self.dispatch(event);
-        }
-    }
-
-    fn flush_deferred_tap_state(&mut self) {
-        if let Some(event) = self
-            .deferred_tap_state
-            .take_when_idle(self.controller.status())
-        {
-            self.dispatch(event);
-        }
-    }
-
     fn execute(&mut self, effect: Effect) {
         match effect {
             Effect::OpenPermission(permission) => {
@@ -1618,7 +1131,7 @@ impl Runtime {
                     };
                     self.microphone_permissions
                         .permission_needed(authorization, &mut boundary);
-                } else if !permissions::open_settings(permission) {
+                } else if !os_permissions::open_settings(permission) {
                     tracing::warn!(error_category = "open_permission_settings");
                 }
             }
