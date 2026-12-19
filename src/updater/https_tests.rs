@@ -208,11 +208,12 @@ fn serve(
 
 fn client(tls: &TestTls, read_timeout: Duration) -> HttpsUpdateFetch {
     HttpsUpdateFetch {
-        agent: HttpsUpdateFetch::agent_builder(tls.roots.clone())
-            .proxy(None)
-            .timeout_per_read(Some(read_timeout))
-            .build()
-            .into(),
+        agent: HttpsUpdateFetch::configured_agent(
+            tls.roots.clone(),
+            read_timeout,
+            Duration::from_secs(UPDATE_OVERALL_TIMEOUT_SECONDS),
+            false,
+        ),
     }
 }
 
@@ -345,11 +346,12 @@ fn real_https_keeps_redirect_and_body_deadlines_bounded() {
         }]
     });
     let fetch = HttpsUpdateFetch {
-        agent: HttpsUpdateFetch::agent_builder(tls.roots.clone())
-            .proxy(None)
-            .timeout_global(Some(Duration::from_secs(2)))
-            .build()
-            .into(),
+        agent: HttpsUpdateFetch::configured_agent(
+            tls.roots.clone(),
+            LIMIT,
+            Duration::from_secs(2),
+            false,
+        ),
     };
     let started = Instant::now();
     let result = fetch.fetch_manifest(&format!("{origin}/stalled-body"));

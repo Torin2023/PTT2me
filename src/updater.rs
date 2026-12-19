@@ -12,7 +12,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use objc2::rc::Retained;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSThread, NSURL};
-use ureq::config::{AgentScope, ConfigBuilder};
 use ureq::http::{header::CONTENT_LENGTH, Response};
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::{Body, ResponseExt};
@@ -1548,24 +1547,38 @@ impl Default for HttpsUpdateFetch {
 impl HttpsUpdateFetch {
     pub fn new() -> Self {
         Self {
-            agent: Self::agent_builder(RootCerts::WebPki).build().into(),
+            agent: Self::configured_agent(
+                RootCerts::WebPki,
+                Duration::from_secs(UPDATE_READ_TIMEOUT_SECONDS),
+                Duration::from_secs(UPDATE_OVERALL_TIMEOUT_SECONDS),
+                true,
+            ),
         }
     }
 
-    fn agent_builder(roots: RootCerts) -> ConfigBuilder<AgentScope> {
+    fn configured_agent(
+        roots: RootCerts,
+        read_timeout: Duration,
+        overall_timeout: Duration,
+        allow_environment_proxy: bool,
+    ) -> ureq::Agent {
         let connect = Duration::from_secs(UPDATE_CONNECT_TIMEOUT_SECONDS);
         let tls = TlsConfig::builder()
             .root_certs(roots)
             .unversioned_rustls_crypto_provider(rustls::crypto::ring::default_provider().into())
             .build();
-        ureq::Agent::config_builder()
+        let mut config = ureq::Agent::config_builder()
             .tls_config(tls)
             .https_only(true)
             .timeout_resolve(Some(connect))
             .timeout_connect(Some(connect))
-            .timeout_per_read(Some(Duration::from_secs(UPDATE_READ_TIMEOUT_SECONDS)))
-            .timeout_global(Some(Duration::from_secs(UPDATE_OVERALL_TIMEOUT_SECONDS)))
-            .max_redirects(UPDATE_MAX_REDIRECTS)
+            .timeout_per_read(Some(read_timeout))
+            .timeout_global(Some(overall_timeout))
+            .max_redirects(UPDATE_MAX_REDIRECTS);
+        if !allow_environment_proxy {
+            config = config.proxy(None);
+        }
+        config.build().into()
     }
 
     fn response(&self, url: &str) -> Result<Response<Body>, UpdateFailure> {
