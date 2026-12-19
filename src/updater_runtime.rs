@@ -5,6 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use objc2_foundation::NSProcessInfo;
@@ -27,8 +28,8 @@ use crate::update_manifest::{
 use crate::updater::{
     read_bounded_manifest, ArtifactWorker, CheckReason, DmgOpener, FileUpdateStorage,
     HttpsUpdateFetch, MacOsQuarantineChecker, MacOsWorkspaceOpener, OperationId, SelectedArtifact,
-    SystemClock, UpdateClock, UpdateFailure, UpdateFetch, Updater, UpdaterCommand, UpdaterEvent,
-    UpdaterState, VerifiedDownload,
+    SystemClock, TransferProgress, UpdateClock, UpdateFailure, UpdateFetch, Updater,
+    UpdaterCommand, UpdaterEvent, UpdaterState, VerifiedDownload,
 };
 
 pub(crate) const PRODUCTION_MANIFEST_URL: &str =
@@ -512,7 +513,30 @@ impl Drop for UpdaterWorkerTask {
     }
 }
 
+/// Latest UI sample only; never queues progress in the worker result channel.
+#[derive(Clone, Default)]
+struct TransferMonitor {
+    latest: Arc<Mutex<Option<(OperationId, TransferProgress)>>>,
+    notifier: EventNotifier,
+}
+
+impl TransferMonitor {
+    fn report(&self, id: OperationId, progress: TransferProgress) {
+        *self.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some((id, progress));
+        self.notifier.notify();
+    }
+
+    fn for_operation(&self, id: OperationId) -> Option<TransferProgress> {
+        self.latest
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .filter(|(operation, _)| *operation == id)
+            .map(|(_, progress)| progress)
+    }
+}
+
 struct ProductionUpdaterWorker {
+    transfer: TransferMonitor,
     manifest_url: String,
     public_key: [u8; 32],
     application_support_root: PathBuf,
@@ -523,9 +547,10 @@ struct ProductionUpdaterWorker {
 }
 
 impl ProductionUpdaterWorker {
-    fn new(config: &UpdaterLaunchConfig) -> Self {
+    fn new(config: &UpdaterLaunchConfig, transfer: TransferMonitor) -> Self {
         let fetch = HttpsUpdateFetch::new();
         Self {
+            transfer,
             manifest_url: config.manifest_url.clone(),
             public_key: config.public_key,
             application_support_root: config.application_support_root.clone(),
@@ -593,10 +618,14 @@ impl UpdaterWorkerBoundary for ProductionUpdaterWorker {
                 operation_id,
                 release,
                 artifact,
-            } => match self
-                .artifacts
-                .download(&release, artifact.kind, &artifact.descriptor)
-            {
+            } => match self.artifacts.download_reporting(
+                &release,
+                artifact.kind,
+                &artifact.descriptor,
+                |progress| {
+                    self.transfer.report(operation_id, progress);
+                },
+            ) {
                 Ok(download) => Some(UpdaterWorkerResult::DownloadVerified {
                     operation_id,
                     download,
@@ -637,6 +666,8 @@ pub(crate) struct UpdaterLane<R: RawUpdateScheduleStore, C: UpdateClock> {
     // it first, under the same lane quota, before inspecting active results.
     retired_worker: Option<UpdaterWorkerTask>,
     worker_factory: Box<dyn FnMut() -> UpdaterWorkerTask>,
+    transfer: TransferMonitor,
+    observed_transfer: Option<TransferProgress>,
 }
 
 pub(crate) type SystemUpdaterLane = UpdaterLane<SystemUpdateScheduleStore, SystemClock>;
@@ -644,13 +675,20 @@ pub(crate) type SystemUpdaterLane = UpdaterLane<SystemUpdateScheduleStore, Syste
 impl UpdaterLane<SystemUpdateScheduleStore, SystemClock> {
     pub(crate) fn production(config: UpdaterLaunchConfig, notifier: EventNotifier) -> Self {
         let worker_config = config.clone();
-        Self::with_notifier(
+        let transfer = TransferMonitor {
+            notifier: notifier.clone(),
+            ..TransferMonitor::default()
+        };
+        let worker_transfer = transfer.clone();
+        let mut lane = Self::with_notifier(
             config,
             SystemUpdateScheduleStore::standard(),
             SystemClock,
-            move || ProductionUpdaterWorker::new(&worker_config),
+            move || ProductionUpdaterWorker::new(&worker_config, worker_transfer.clone()),
             notifier,
-        )
+        );
+        lane.transfer = transfer;
+        lane
     }
 }
 
@@ -688,6 +726,8 @@ impl<R: RawUpdateScheduleStore, C: UpdateClock> UpdaterLane<R, C> {
                 notifier.clone(),
             )),
             retired_worker: None,
+            transfer: TransferMonitor::default(),
+            observed_transfer: None,
             worker_factory: Box::new(move || {
                 UpdaterWorkerTask::spawn_notified(worker_factory(), notifier.clone())
             }),
@@ -696,6 +736,17 @@ impl<R: RawUpdateScheduleStore, C: UpdateClock> UpdaterLane<R, C> {
 
     pub(crate) fn state(&self) -> &UpdaterState {
         self.updater.state()
+    }
+
+    pub(crate) fn transfer_progress(&self) -> Option<TransferProgress> {
+        match self.state() {
+            UpdaterState::Downloading { operation_id, .. } => Some(
+                self.transfer
+                    .for_operation(*operation_id)
+                    .unwrap_or(TransferProgress::Percent(0)),
+            ),
+            _ => None,
+        }
     }
 
     pub(crate) fn last_open_failure(&self) -> Option<UpdateFailure> {
@@ -743,7 +794,11 @@ impl<R: RawUpdateScheduleStore, C: UpdateClock> UpdaterLane<R, C> {
         self.drain_worker_results_limit(usize::MAX)
     }
     pub(crate) fn poll_worker_result(&mut self) -> (Vec<UpdaterRuntimeEffect>, bool) {
-        self.drain_worker_results_limit(1)
+        let (effects, handled) = self.drain_worker_results_limit(1);
+        let progress = self.transfer_progress();
+        let changed = self.observed_transfer != progress;
+        self.observed_transfer = progress;
+        (effects, handled || changed)
     }
     fn drain_worker_results_limit(&mut self, limit: usize) -> (Vec<UpdaterRuntimeEffect>, bool) {
         let draining_retired = self.retired_worker.is_some();
