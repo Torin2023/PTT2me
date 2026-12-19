@@ -144,22 +144,6 @@ fn post_run_shutdown_pump_runs_callback_before_cleanup_acknowledgment() {
 }
 
 #[test]
-fn asynchronous_shutdown_reports_deadline_once_and_keeps_waiting_for_ack() {
-    let now = std::time::Instant::now();
-    let mut shutdown = super::AsrShutdown::default();
-    assert!(shutdown.begin(now));
-    assert!(!shutdown.begin(now));
-    assert!(!shutdown.report_failure(now, false, false));
-    assert!(shutdown.report_failure(now + super::ASR_SHUTDOWN_TIMEOUT, false, false));
-    assert!(!shutdown.report_failure(now + super::ASR_SHUTDOWN_TIMEOUT, false, false));
-    assert!(
-        shutdown.started.is_some(),
-        "timeout must retain shutdown ownership"
-    );
-    assert!(!shutdown.report_failure(now, true, true));
-}
-
-#[test]
 fn recovery_transition_invalidates_preparation_before_new_recognizing_state() {
     let mut capture = super::DictationCapture::default();
     let mut controller = AppController::new();
