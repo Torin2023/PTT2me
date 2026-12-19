@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 use super::{
     apply_output_menu_command, capture_start_result_event, milliseconds_to_seconds,
     model_preparation_plan, reset_hotkey_before_drop, spawn_model_preparation_worker_with,
-    spawn_permission_migration_worker_with, status_name, wait_for_smoke_child,
-    AssignmentTracker, DeferredTapState, MicrophonePermissionRuntime, ModelPreparationPlan,
-    ModelPreparationTask, PasteFlow, PasteFlowBoundary, PasteInsertion,
-    PermissionMigrationTask, RuntimePreferences, TapState, TimerKind, PERMISSION_POLL_MS,
+    spawn_permission_migration_worker_with, status_name, wait_for_smoke_child, AssignmentTracker,
+    DeferredTapState, MicrophonePermissionRuntime, ModelPreparationPlan, ModelPreparationTask,
+    PasteFlow, PasteFlowBoundary, PasteInsertion, PermissionMigrationTask, RuntimePreferences,
+    TapState, TimerKind, PERMISSION_POLL_MS,
 };
 use crate::audio::AudioError;
 use crate::constants::{ERROR_VISIBLE_MS, MAX_CAPTURE_MS, RELEASE_GRACE_MS};
@@ -24,8 +24,7 @@ use crate::output_preferences::{
     OutputPreferenceRepository, RawOutputPreferenceStore,
 };
 use crate::permission_migration::{
-    PermissionMigrationError, PermissionMigrationRunError, PermissionMigrationSuccess,
-    TccService,
+    PermissionMigrationError, PermissionMigrationRunError, PermissionMigrationSuccess, TccService,
 };
 use crate::permissions::{MicrophoneAuthorization, MicrophonePermissionBoundary};
 use crate::preferences::{
@@ -70,8 +69,7 @@ fn post_run_shutdown_api_borrows_only_the_pinned_owner_handle() {
 fn post_run_shutdown_pump_runs_callback_before_cleanup_acknowledgment() {
     use core_foundation::date::CFDate;
     use core_foundation::runloop::{
-        kCFRunLoopDefaultMode, CFRunLoop, CFRunLoopTimer, CFRunLoopTimerContext,
-        CFRunLoopTimerRef,
+        kCFRunLoopDefaultMode, CFRunLoop, CFRunLoopTimer, CFRunLoopTimerContext, CFRunLoopTimerRef,
     };
     use std::ffi::c_void;
     use std::marker::PhantomPinned;
@@ -111,8 +109,7 @@ fn post_run_shutdown_pump_runs_callback_before_cleanup_acknowledgment() {
         release: None,
         copyDescription: None,
     };
-    let timer =
-        CFRunLoopTimer::new(CFDate::now().abs_time(), 0.0, 0, 0, callback, &mut context);
+    let timer = CFRunLoopTimer::new(CFDate::now().abs_time(), 0.0, 0, 0, callback, &mut context);
     run_loop.add_timer(&timer, mode);
     let watchdog = Instant::now() + Duration::from_secs(1);
     let mut pump_count = 0;
@@ -970,8 +967,7 @@ fn paste_flow_orders_command_restore_and_rejects_stale_timers() {
     let insertion = synthetic_insertion();
     let events = Rc::clone(&insertion.events);
     let mut timers = TestPasteTimers::default();
-    let mut flow =
-        PasteFlow::begin(7, insertion, ClipboardRestoreDelay::default(), &mut timers);
+    let mut flow = PasteFlow::begin(7, insertion, ClipboardRestoreDelay::default(), &mut timers);
     assert_eq!(
         flow.handle_timer(TimerKind::RestorePasteboard(7), &mut timers),
         None
@@ -1010,8 +1006,7 @@ fn paste_flow_preserves_insert_error_for_runtime_diagnostics() {
     insertion.paste_error = Some(InsertError::KeyboardEvent);
     let events = Rc::clone(&insertion.events);
     let mut timers = TestPasteTimers::default();
-    let mut flow =
-        PasteFlow::begin(1, insertion, ClipboardRestoreDelay::default(), &mut timers);
+    let mut flow = PasteFlow::begin(1, insertion, ClipboardRestoreDelay::default(), &mut timers);
     let outcome = flow
         .handle_timer(TimerKind::PasteCommand(1), &mut timers)
         .unwrap();
