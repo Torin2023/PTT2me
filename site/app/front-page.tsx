@@ -2,10 +2,12 @@ import LightDemo from "./light-demo";
 import SiteDesignSwitch from "./site-design-switch";
 import MenuGuide from "./menu-guide";
 
-const DOWNLOAD_URL =
-  "https://github.com/Torin2023/PTT2me/releases/download/v2.0.4/PTT2me-2.0.4-full-macos-arm64.dmg";
+const VERSION = "3.0.0";
+const COMPATIBLE_VERSION = "2.0.4";
 const REPOSITORY_URL = "https://github.com/Torin2023/PTT2me";
-const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v2.0.4`;
+const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v${VERSION}`;
+const fullDownload = (version: string) =>
+  `${REPOSITORY_URL}/releases/download/v${version}/PTT2me-${version}-full-macos-arm64.dmg`;
 const GUIDE_URL = `${REPOSITORY_URL}/blob/main/README.md`;
 
 const steps = [
@@ -57,7 +59,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <p className="eyebrow">
             <span className="eyebrow-line" aria-hidden="true" />
             Локальная диктовка для macOS
-            <span className="preview-badge">Preview 2.0.4</span>
+            <span className="preview-badge">{`Preview ${VERSION}`}</span>
           </p>
           <h1>
             {light ? <>Говорите,<br /><span>а не печатайте.</span></> : <>Диктуйте вместо набора<span>.</span></>}
@@ -86,7 +88,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
             </a>
           </div>
           <p className="compatibility">
-            Для Mac с чипом Apple (M1 и новее) и macOS 13+
+            Для Mac с чипом Apple (M1 и новее) и macOS 15+
           </p>
         </div>
 
@@ -180,14 +182,13 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
 
       <section className="section updates-section" id="new" aria-labelledby="new-title">
         <div className="section-heading">
-          <p className="eyebrow">Версия 2.0.4</p>
+          <p className="eyebrow">{`Версия ${VERSION}`}</p>
           <div>
             <h2 id="new-title">Что нового</h2>
             <p className="menu-guide-intro">
-              Исправили редкую ошибку, из-за которой после сбоя распознавания
-              в поле ввода могла попасть отменённая фраза.
-              Если вы успели скопировать что-то новое, оно по-прежнему останется в буфере обмена.
-              Модель и сочетания клавиш остались прежними.
+              Обновили движок распознавания и компоненты для работы со звуком и macOS.
+              Модель GigaAM v4 и привычные настройки диктовки не изменились.
+              Для этой версии нужна macOS 15 Sequoia или новее.
             </p>
           </div>
         </div>
@@ -240,7 +241,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
         <div className="install-copy">
           <p className="eyebrow">Первый запуск</p>
           <h2 id="install-title">Установите PTT2me</h2>
-          <p>Для Mac с чипом Apple (M1 и новее) и macOS 13 Ventura или новее.</p>
+          <p>Для Mac с чипом Apple (M1 и новее) и macOS 15 Sequoia или новее.</p>
           <p>
             <strong>macOS заблокирует первую попытку запуска.</strong>{" "}
             У Preview-версии нет подписи Developer ID, поэтому macOS не сможет
@@ -280,10 +281,14 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
             При дальнейшем использовании больше ничего настраивать не потребуется.
             После обновления macOS может попросить выдать разрешения заново.
           </p>
-          <a className="button" href={DOWNLOAD_URL}>
-            Скачать PTT2me 2.0.4
+          <a className="button" href={fullDownload(VERSION)}>
+            {`Скачать PTT2me ${VERSION}`}
             <span aria-hidden="true">↘</span>
           </a>
+          <p id="compatibility-macos-13-14">
+            <a href={fullDownload(COMPATIBLE_VERSION)}><u>{`Скачать PTT2me ${COMPATIBLE_VERSION} для macOS 13 или 14`}</u></a>.
+            Полная сборка для Mac с чипом Apple.
+          </p>
         </div>
       </section>
 
@@ -321,6 +326,9 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
         </div>
         <div className="update-flow">
           <p>Если переходите с версии 1.x, выберите полную сборку: в ней уже есть всё для диктовки.</p>
+          <p>
+            На macOS 13 или 14 используйте <a href="#compatibility-macos-13-14">совместимую версию 2.0.4</a>.
+          </p>
           <ol>
             <li>
               Начиная с 2.0.3 нажмите на строку с версией и выберите «Проверить обновления».
@@ -334,7 +342,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           </ol>
           <p className="update-legacy">
             Если у вас версия 1.0.5, 1.1.0 или 1.1.1,{" "}
-            <a href="#install">скачайте полную сборку 2.0.4</a> и замените приложение
+            <a href="#install">скачайте полную сборку для вашей версии macOS</a> и замените приложение
             в «Программах». Встроенное обновление в этих версиях не сработает.
           </p>
         </div>
@@ -346,7 +354,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           PTT2me
         </a>
         <div>
-          <a href={RELEASE_URL}>О версии 2.0.4</a>
+          <a href={RELEASE_URL}>{`О версии ${VERSION}`}</a>
           <a href={GUIDE_URL}>Документация</a>
           <a href={REPOSITORY_URL}>Исходный код</a>
         </div>
