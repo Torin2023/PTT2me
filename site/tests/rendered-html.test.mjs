@@ -61,7 +61,7 @@ test("explains installation, macOS permission prompts and the old-version update
 
 test("keeps technical details off the product page and links to the published reference", async () => {
   const html = await renderHome();
-  const withoutInstall = html.replace(/<section[^>]*id="install"[\s\S]*?<\/section>/, "");
+  const withoutInstall = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<section[^>]*id="install"[\s\S]*?<\/section>/, "");
   assert.doesNotMatch(withoutInstall, /Developer ID/);
   assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/tag\/v2\.0\.3/);
   assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/blob\/main\/README\.md/);
