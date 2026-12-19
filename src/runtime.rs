@@ -1571,7 +1571,8 @@ impl Runtime {
             self.preflight.paste = None;
             self.preflight.restored = None;
         }
-        self.insertion.queue
+        self.insertion
+            .queue
             .discard_unless_current(&self.dictation_capture, self.controller.status());
         self.menu_readiness.set_ready(capture_start_allowed(
             self.controller.status(),
