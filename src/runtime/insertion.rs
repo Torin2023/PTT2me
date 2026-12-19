@@ -122,7 +122,8 @@ impl Runtime {
     }
 
     pub(super) fn drain_insertion_queue(&mut self) {
-        self.insertion.queue
+        self.insertion
+            .queue
             .discard_unless_current(&self.dictation_capture, self.controller.status());
         if self.asr_shutdown.started.is_some() {
             return;
@@ -138,7 +139,9 @@ impl Runtime {
             ProbeAdmission::Retry => {
                 // Existing one-entry queue remains untouched. Never wait for AX
                 // on the main loop or start a second clipboard transaction.
-                let remaining_ms = self.insertion.preparation_deadline
+                let remaining_ms = self
+                    .insertion
+                    .preparation_deadline
                     .unwrap()
                     .saturating_duration_since(now)
                     .as_millis();
