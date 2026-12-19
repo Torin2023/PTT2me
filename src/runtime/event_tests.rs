@@ -219,8 +219,8 @@ fn timer_tokens_defer_during_initialization_and_cancel_old_generation() {
     let pending = queue.clone();
     source.set_handler(move || {
         while let Some(event) = pending.borrow_mut().pop_front() {
-            if event.active.get() {
-                assert_eq!(event.kind, TimerKind::FinishCapture);
+            if let Some(kind) = event.active_kind() {
+                assert_eq!(kind, TimerKind::FinishCapture);
                 seen.set(seen.get() + 1);
             }
         }

@@ -1,6 +1,13 @@
 //! Verify the model before beginning the permission migration.
 use super::*;
 
+pub(super) struct StartupRuntime {
+    pub(super) model_preparation: Option<ModelPreparationTask>,
+    pub(super) permission_migration: Option<PermissionMigrationTask>,
+    pub(super) prepared_model_paths: Option<ModelPaths>,
+    pub(super) permission_build_identity: Option<BuildIdentity>,
+}
+
 #[derive(Debug)]
 pub(super) enum ModelPreparationPlan {
     BeginPermissionMigration(ModelPaths),
@@ -85,6 +92,24 @@ impl ModelPreparationTask {
     fn try_recv(&self) -> Result<Result<VerifiedModel, ModelStoreError>, TryRecvError> {
         self.events.try_recv()
     }
+
+    fn start_event(active: Option<&Self>) -> Option<AppEvent> {
+        active
+            .is_none()
+            .then_some(AppEvent::ModelPreparationStarted)
+    }
+
+    fn poll(active: &mut Option<Self>) -> Option<ModelPreparationPlan> {
+        let result = match active.as_ref()?.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Disconnected) => Err(ModelStoreError::Environment(
+                "model preparation worker disconnected".to_owned(),
+            )),
+            Err(TryRecvError::Empty) => return None,
+        };
+        active.take();
+        Some(model_preparation_plan(result))
+    }
 }
 
 pub(super) struct PermissionMigrationWorkerResult {
@@ -136,6 +161,11 @@ pub(super) struct PermissionMigrationTask {
     _worker: Option<JoinHandle<()>>,
 }
 
+enum PermissionMigrationOutcome {
+    Completed(ModelPaths, PermissionMigrationSuccess),
+    Failed,
+}
+
 impl PermissionMigrationTask {
     pub(super) fn new(
         events: Receiver<PermissionMigrationWorkerResult>,
@@ -149,6 +179,41 @@ impl PermissionMigrationTask {
 
     fn try_recv(&self) -> Result<PermissionMigrationWorkerResult, TryRecvError> {
         self.events.try_recv()
+    }
+
+    fn retry_paths(active: Option<&Self>, prepared: &mut Option<ModelPaths>) -> Option<ModelPaths> {
+        if active.is_some() {
+            return None;
+        }
+        prepared.take()
+    }
+
+    fn poll(
+        active: &mut Option<Self>,
+        prepared: &mut Option<ModelPaths>,
+    ) -> Option<PermissionMigrationOutcome> {
+        let completed = match active.as_ref()?.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Disconnected) => None,
+            Err(TryRecvError::Empty) => return None,
+        };
+        active.take();
+        let Some(result) = completed else {
+            // Keep the verified paths saved at launch for a migration-only retry.
+            tracing::error!(error_category = "permission_migration_worker_disconnected");
+            return Some(PermissionMigrationOutcome::Failed);
+        };
+        Some(match result.migration {
+            Ok(success) => {
+                *prepared = None;
+                PermissionMigrationOutcome::Completed(result.paths, success)
+            }
+            Err(error) => {
+                tracing::error!(error = ?error, error_category = "permission_migration");
+                *prepared = Some(result.paths);
+                PermissionMigrationOutcome::Failed
+            }
+        })
     }
 }
 
@@ -164,24 +229,9 @@ pub(super) fn prepare_runtime_model() -> Result<VerifiedModel, ModelStoreError> 
 
 impl Runtime {
     pub(super) fn drain_model_preparation(&mut self) -> bool {
-        let received = self
-            .model_preparation
-            .as_ref()
-            .map(ModelPreparationTask::try_recv);
-        let result = match received {
-            Some(Ok(result)) => Some(result),
-            Some(Err(TryRecvError::Disconnected)) => Some(Err(ModelStoreError::Environment(
-                "model preparation worker disconnected".to_owned(),
-            ))),
-            Some(Err(TryRecvError::Empty)) | None => None,
-        };
-        let Some(result) = result else {
+        let Some(plan) = ModelPreparationTask::poll(&mut self.startup.model_preparation) else {
             return false;
         };
-
-        self.model_preparation.take();
-
-        let plan = model_preparation_plan(result);
         debug_assert_eq!(
             plan.starts_permission_migration(),
             matches!(&plan, ModelPreparationPlan::BeginPermissionMigration(_))
@@ -198,66 +248,49 @@ impl Runtime {
     }
 
     fn begin_permission_migration(&mut self, paths: ModelPaths) {
-        if self.permission_migration.is_some() {
+        if self.startup.permission_migration.is_some() {
             return;
         }
         self.dispatch(AppEvent::PermissionMigrationStarted);
-        self.prepared_model_paths = Some(paths.clone());
+        self.startup.prepared_model_paths = Some(paths.clone());
         let (events, worker) = spawn_permission_migration_worker(paths, self.notifier.clone());
-        self.permission_migration = Some(PermissionMigrationTask::new(events, worker));
+        self.startup.permission_migration = Some(PermissionMigrationTask::new(events, worker));
     }
 
     pub(super) fn retry_permission_migration(&mut self) {
-        if self.permission_migration.is_some() {
-            return;
-        }
-        let Some(paths) = self.prepared_model_paths.take() else {
+        let Some(paths) = PermissionMigrationTask::retry_paths(
+            self.startup.permission_migration.as_ref(),
+            &mut self.startup.prepared_model_paths,
+        ) else {
             return;
         };
         self.begin_permission_migration(paths);
     }
 
     pub(super) fn drain_permission_migration(&mut self) -> bool {
-        let received = self
-            .permission_migration
-            .as_ref()
-            .map(PermissionMigrationTask::try_recv);
-        let completed = match received {
-            Some(Ok(result)) => Some(Some(result)),
-            Some(Err(TryRecvError::Disconnected)) => Some(None),
-            Some(Err(TryRecvError::Empty)) | None => None,
-        };
-        let Some(completed) = completed else {
+        let Some(outcome) = PermissionMigrationTask::poll(
+            &mut self.startup.permission_migration,
+            &mut self.startup.prepared_model_paths,
+        ) else {
             return false;
         };
-
-        self.permission_migration.take();
-
-        let Some(result) = completed else {
-            tracing::error!(error_category = "permission_migration_worker_disconnected");
-            self.dispatch(AppEvent::PermissionMigrationFailed);
-            return true;
-        };
-        match result.migration {
-            Ok(success) => {
-                self.prepared_model_paths = None;
-                self.permission_build_identity = match success {
+        match outcome {
+            PermissionMigrationOutcome::Completed(paths, success) => {
+                self.startup.permission_build_identity = match success {
                     PermissionMigrationSuccess::Release(identity) => Some(identity),
                     PermissionMigrationSuccess::DevelopmentBypass => None,
                 };
                 self.dispatch(AppEvent::PermissionMigrationCompleted);
                 self.start_permission_setup();
-                self.asr_recovery.paths = Some(result.paths.clone());
+                self.asr_recovery.paths = Some(paths.clone());
                 if let Err(error) = self.recognition.send(
-                    AsrCommand::Load(result.paths),
+                    AsrCommand::Load(paths),
                     performance_diagnostics::ASR_WORKER_LOAD,
                 ) {
                     self.handle_asr_error(error);
                 }
             }
-            Err(error) => {
-                tracing::error!(error = ?error, error_category = "permission_migration");
-                self.prepared_model_paths = Some(result.paths);
+            PermissionMigrationOutcome::Failed => {
                 self.dispatch(AppEvent::PermissionMigrationFailed);
             }
         }
@@ -265,11 +298,115 @@ impl Runtime {
     }
 
     pub(super) fn begin_model_preparation(&mut self) {
-        if self.model_preparation.is_some() {
+        let Some(event) =
+            ModelPreparationTask::start_event(self.startup.model_preparation.as_ref())
+        else {
             return;
-        }
-        self.dispatch(AppEvent::ModelPreparationStarted);
+        };
+        self.dispatch(event);
         let (events, worker) = spawn_model_preparation_worker(self.notifier.clone());
-        self.model_preparation = Some(ModelPreparationTask::new(events, worker));
+        self.startup.model_preparation = Some(ModelPreparationTask::new(events, worker));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::permission_migration::PermissionMigrationError;
+
+    #[test]
+    fn preparation_retry_waits_until_the_previous_result_is_consumed() {
+        let mut active = None;
+        for (error, expected) in [
+            (
+                Some(ModelStoreError::RepairRequired),
+                ModelPreparationFailure::RepairRequired,
+            ),
+            (
+                Some(ModelStoreError::Environment("unavailable".into())),
+                ModelPreparationFailure::Storage,
+            ),
+            (None, ModelPreparationFailure::Storage),
+        ] {
+            assert_eq!(
+                ModelPreparationTask::start_event(active.as_ref()),
+                Some(AppEvent::ModelPreparationStarted)
+            );
+            let (sender, events) = mpsc::channel();
+            active = Some(ModelPreparationTask {
+                events,
+                _worker: None,
+            });
+            assert!(ModelPreparationTask::poll(&mut active).is_none());
+            assert!(ModelPreparationTask::start_event(active.as_ref()).is_none());
+            if let Some(error) = error {
+                sender.send(Err(error)).unwrap();
+            }
+            drop(sender);
+            // A completed or disconnected worker still owns its slot until drained.
+            assert!(ModelPreparationTask::start_event(active.as_ref()).is_none());
+            assert!(matches!(
+                ModelPreparationTask::poll(&mut active),
+                Some(ModelPreparationPlan::Failed(failure)) if failure == expected
+            ));
+            assert!(active.is_none());
+            assert!(ModelPreparationTask::poll(&mut active).is_none());
+        }
+    }
+
+    #[test]
+    fn migration_failure_or_disconnect_allows_one_retry_with_the_verified_paths() {
+        let original = ModelPaths::from_verified_directory(std::path::Path::new("/verified"));
+        for disconnected in [false, true] {
+            let mut prepared = Some(original.clone());
+            let (sender, events) = mpsc::channel();
+            let mut active = Some(PermissionMigrationTask {
+                events,
+                _worker: None,
+            });
+            assert!(PermissionMigrationTask::poll(&mut active, &mut prepared).is_none());
+            assert!(PermissionMigrationTask::retry_paths(active.as_ref(), &mut prepared).is_none());
+            assert!(prepared.is_some());
+            if !disconnected {
+                sender
+                    .send(PermissionMigrationWorkerResult {
+                        paths: original.clone(),
+                        migration: Err(PermissionMigrationRunError::Migration(
+                            PermissionMigrationError::ResetMarkerWriteFailed,
+                        )),
+                    })
+                    .unwrap();
+            }
+            drop(sender);
+            assert!(matches!(
+                PermissionMigrationTask::poll(&mut active, &mut prepared),
+                Some(PermissionMigrationOutcome::Failed)
+            ));
+            let retry =
+                PermissionMigrationTask::retry_paths(active.as_ref(), &mut prepared).unwrap();
+            assert_eq!(retry.encoder(), original.encoder());
+            assert_eq!(retry.decoder(), original.decoder());
+            assert_eq!(retry.joiner(), original.joiner());
+            assert_eq!(retry.tokens(), original.tokens());
+            assert!(PermissionMigrationTask::retry_paths(active.as_ref(), &mut prepared).is_none());
+
+            prepared = Some(retry.clone());
+            let (events, worker) = spawn_permission_migration_worker_with(retry, || {
+                Ok(PermissionMigrationSuccess::DevelopmentBypass)
+            });
+            worker.join().unwrap();
+            active = Some(PermissionMigrationTask {
+                events,
+                _worker: None,
+            });
+            assert!(PermissionMigrationTask::retry_paths(active.as_ref(), &mut prepared).is_none());
+            assert!(matches!(
+                PermissionMigrationTask::poll(&mut active, &mut prepared),
+                Some(PermissionMigrationOutcome::Completed(paths, PermissionMigrationSuccess::DevelopmentBypass))
+                    if paths.encoder() == original.encoder()
+            ));
+            assert!(active.is_none());
+            assert!(PermissionMigrationTask::retry_paths(active.as_ref(), &mut prepared).is_none());
+        }
     }
 }

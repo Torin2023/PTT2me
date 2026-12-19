@@ -124,6 +124,11 @@ impl Supervisor {
                 && !self.control.stop.load(Ordering::Acquire)
                 && self.control.retired_through.load(Ordering::Acquire) >= ignored)
     }
+    #[cfg(test)]
+    pub(crate) fn saved_worker_args(&self) -> &[std::ffi::OsString] {
+        &self.spec.as_ref().expect("worker launch spec").args
+    }
+
     pub fn restart_if_cleaned(&mut self) -> bool {
         if !self.cleanup_complete() {
             return false;
