@@ -233,23 +233,17 @@ impl Runtime {
     }
 
     pub(super) fn advance_pending_paste(&mut self, kind: TimerKind) {
-        let Some(mut flow) = self.insertion.pending.take() else {
+        let Some(flow) = self
+            .insertion
+            .pending
+            .take_if(|flow| flow.expects_timer(kind))
+        else {
             return;
         };
-        if !flow.expects_timer(kind) {
-            self.insertion.pending = Some(flow);
-            return;
-        }
         cancel_timer(&self.run_loop, &mut self.insertion.timer);
         let generation = flow.generation;
-        let outcome = flow.handle_timer(kind, self);
-        if flow.is_finished() {
-            // A failed restore can retry in Drop. Finish that ownership scope
-            // before taking the next snapshot or mutating the clipboard again.
-            drop(flow);
-        } else {
-            self.insertion.pending = Some(flow);
-        }
+        let (pending, outcome) = flow.advance(kind, self);
+        self.insertion.pending = pending;
         if let Some(outcome) = outcome {
             self.handle_paste_outcome(generation, outcome);
         }

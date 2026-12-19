@@ -59,6 +59,23 @@ fn asr_recovery_has_one_reload_and_explicit_retry_without_migration() {
 }
 
 #[test]
+fn asynchronous_shutdown_reports_deadline_once_and_keeps_waiting_for_ack() {
+    use super::{shutdown::ASR_SHUTDOWN_TIMEOUT, AsrShutdown};
+    let now = Instant::now();
+    let mut shutdown = AsrShutdown::default();
+    assert!(shutdown.begin(now));
+    assert!(!shutdown.begin(now));
+    assert!(!shutdown.report_failure(now, false, false));
+    assert!(shutdown.report_failure(now + ASR_SHUTDOWN_TIMEOUT, false, false));
+    assert!(!shutdown.report_failure(now + ASR_SHUTDOWN_TIMEOUT, false, false));
+    assert!(
+        shutdown.started.is_some(),
+        "timeout must retain shutdown ownership"
+    );
+    assert!(!shutdown.report_failure(now, true, true));
+}
+
+#[test]
 fn post_run_shutdown_api_borrows_only_the_pinned_owner_handle() {
     // Compile-time API regression: Pin<&mut Runtime> is deliberately not
     // an accepted argument to the function that pumps reentrant callbacks.
@@ -709,6 +726,54 @@ impl PasteInsertion for TestPasteInsertion {
         self.events.borrow_mut().push("failure_restore");
         primary
     }
+}
+
+impl Drop for TestPasteInsertion {
+    fn drop(&mut self) {
+        if self.restore_error.is_some() {
+            self.events.borrow_mut().push("retry_on_drop");
+        }
+    }
+}
+
+#[test]
+fn failed_restore_releases_owner_before_the_next_snapshot() {
+    let mut insertion = synthetic_insertion();
+    insertion.restore_error = Some(InsertError::PasteboardRestore);
+    let events = Rc::clone(&insertion.events);
+    let mut timers = TestPasteTimers::default();
+    let flow = PasteFlow::begin(1, insertion, ClipboardRestoreDelay::default(), &mut timers);
+    let (pending, delivered) = flow.advance(TimerKind::PasteCommand(1), &mut timers);
+    assert_eq!(delivered, Some(super::PasteOutcome::Delivered));
+    assert_eq!(*events.borrow(), ["paste"]);
+    let mut queue = super::InsertionQueue::default();
+    assert!(queue.park(super::QueuedInsertion {
+        generation: 2,
+        text: "synthetic".into(),
+        append_space: false,
+    }));
+    assert!(queue.take_if_unblocked(pending.is_some()).is_none());
+    let (pending, outcome) = pending
+        .unwrap()
+        .advance(TimerKind::RestorePasteboard(1), &mut timers);
+    assert_eq!(
+        outcome,
+        Some(super::PasteOutcome::Restored(Err(
+            InsertError::PasteboardRestore
+        )))
+    );
+    assert_eq!(
+        queue
+            .take_if_unblocked(pending.is_some())
+            .unwrap()
+            .generation,
+        2
+    );
+    events.borrow_mut().push("next_snapshot");
+    assert_eq!(
+        *events.borrow(),
+        ["paste", "restore", "retry_on_drop", "next_snapshot"]
+    );
 }
 
 struct TestPasteTimers {

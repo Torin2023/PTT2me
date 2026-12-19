@@ -34,7 +34,6 @@ use recovery::AsrRecovery;
 mod recognition;
 use recognition::RecognitionRuntime;
 mod capture;
-#[cfg(test)]
 pub(crate) use capture::capture_result_event;
 #[cfg(test)]
 use capture::capture_start_result_event;
@@ -225,40 +224,55 @@ extern "C" fn timer_fired(_timer: CFRunLoopTimerRef, raw_context: *mut c_void) {
     }
 }
 
+// A fast restore can finish before the hotkey marker reaches the front.
+// Keep both events on the same marker so cancellation consumes both.
+struct PendingDelivery {
+    marker: u64,
+    generation: u64,
+    outcome: PasteOutcome,
+    restored: Option<PasteOutcome>,
+}
+
+impl PendingDelivery {
+    fn outcomes(self) -> impl Iterator<Item = PasteOutcome> {
+        std::iter::once(self.outcome).chain(self.restored)
+    }
+}
+
 // FIFO fences bound the prefix without copying it or allowing later arrivals
 // to prolong it. At most one clipboard completion and one open preflight exist.
 #[derive(Default)]
 struct HotkeyPreflight {
     next: u64,
-    paste: Option<(u64, u64, PasteOutcome)>,
-    restored: Option<(u64, PasteOutcome)>,
+    paste: Option<PendingDelivery>,
     open: Option<(u64, UpdaterState)>,
     assignment: Option<(u64, HotkeySignal)>,
 }
 impl HotkeyPreflight {
-    // Restoration may complete before the keyboard queue reaches the paste marker.
-    fn defer_restore(&mut self, generation: u64, outcome: PasteOutcome) -> Option<PasteOutcome> {
-        if matches!(outcome, PasteOutcome::Restored(_))
-            && self
-                .paste
-                .as_ref()
-                .is_some_and(|(_, origin, _)| *origin == generation)
-        {
-            self.restored = Some((generation, outcome));
-            None
-        } else {
-            Some(outcome)
-        }
+    fn await_paste(&mut self, marker: u64, generation: u64, outcome: PasteOutcome) {
+        debug_assert!(self.paste.is_none());
+        self.paste = Some(PendingDelivery {
+            marker,
+            generation,
+            outcome,
+            restored: None,
+        });
     }
 
-    fn take_paste(&mut self, marker: u64) -> Option<(u64, PasteOutcome)> {
-        if self.paste.as_ref().is_none_or(|(id, _, _)| *id != marker) {
-            return None;
+    fn defer_restore(&mut self, generation: u64, outcome: PasteOutcome) -> Option<PasteOutcome> {
+        if matches!(outcome, PasteOutcome::Restored(_)) {
+            if let Some(pending) = self.paste.as_mut().filter(|p| p.generation == generation) {
+                pending.restored = Some(outcome);
+                return None;
+            }
         }
-        self.paste
-            .take()
-            .map(|(_, generation, outcome)| (generation, outcome))
+        Some(outcome)
     }
+
+    fn take_paste(&mut self, marker: u64) -> Option<PendingDelivery> {
+        self.paste.take_if(|pending| pending.marker == marker)
+    }
+
     fn take_open(&mut self, marker: u64) -> Option<UpdaterState> {
         if self.open.as_ref().is_none_or(|(id, _)| *id != marker) {
             return None;
@@ -782,10 +796,9 @@ impl Runtime {
             .preflight
             .paste
             .as_ref()
-            .is_some_and(|(_, generation, _)| *generation != self.dictation_capture.generation())
+            .is_some_and(|pending| pending.generation != self.dictation_capture.generation())
         {
             self.preflight.paste = None;
-            self.preflight.restored = None;
         }
         self.insertion.discard_unless_current(
             &self.dictation_capture,
@@ -882,8 +895,7 @@ impl Runtime {
                 .notifier
                 .send(&self.hotkey_sender, HotkeySignal::Boundary(marker))
             {
-                debug_assert!(self.preflight.paste.is_none());
-                self.preflight.paste = Some((marker, generation, outcome));
+                self.preflight.await_paste(marker, generation, outcome);
                 return;
             }
             // A broken local hotkey channel cannot establish a safe prefix.
@@ -897,12 +909,10 @@ impl Runtime {
     }
 
     fn complete_hotkey_preflight(&mut self, marker: u64) {
-        if let Some((generation, outcome)) = self.preflight.take_paste(marker) {
-            if let Some(event) = outcome.foreground_event(generation, &self.dictation_capture) {
-                self.dispatch(event);
-            }
-            if let Some((origin, restored)) = self.preflight.restored.take() {
-                if let Some(event) = restored.foreground_event(origin, &self.dictation_capture) {
+        if let Some(pending) = self.preflight.take_paste(marker) {
+            let generation = pending.generation;
+            for outcome in pending.outcomes() {
+                if let Some(event) = outcome.foreground_event(generation, &self.dictation_capture) {
                     self.dispatch(event);
                 }
             }

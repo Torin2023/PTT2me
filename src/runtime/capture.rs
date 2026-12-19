@@ -117,7 +117,7 @@ impl Runtime {
             if let Err(error) = &prepared.result {
                 tracing::warn!(error_category = "audio_preparation", error = ?error);
             }
-            self.dispatch(capture_result_event(prepared.result));
+            self.dispatch(super::capture_result_event(prepared.result));
         }
         true
     }

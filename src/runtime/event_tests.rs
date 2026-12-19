@@ -21,7 +21,7 @@ fn bounded_paste_and_open_fences_preserve_busy_prefix_and_later_press() {
     let mut preflight = HotkeyPreflight::default();
     let paste = preflight.marker();
     let open = preflight.marker();
-    preflight.paste = Some((paste, capture.generation(), PasteOutcome::Delivered));
+    preflight.await_paste(paste, capture.generation(), PasteOutcome::Delivered);
     preflight.open = Some((open, UpdaterState::Current));
     let mut hotkeys = VecDeque::from(vec![HotkeySignal::Pressed; 70]);
     hotkeys.push_back(HotkeySignal::Boundary(open));
@@ -46,10 +46,14 @@ fn bounded_paste_and_open_fences_preserve_busy_prefix_and_later_press() {
                         if preflight.take_open(marker).is_some() {
                             opened = updater_open_allowed(controller.status(), false);
                         }
-                        if let Some((generation, outcome)) = preflight.take_paste(marker) {
+                        if let Some(pending) = preflight.take_paste(marker) {
                             assert_eq!(presses, 0);
-                            controller
-                                .handle(outcome.foreground_event(generation, &capture).unwrap());
+                            let generation = pending.generation;
+                            for outcome in pending.outcomes() {
+                                controller.handle(
+                                    outcome.foreground_event(generation, &capture).unwrap(),
+                                );
+                            }
                         }
                     }
                     HotkeySignal::Pressed => {
@@ -272,22 +276,81 @@ fn guarded_owner_step_can_pump_timers_without_reborrowing_pointee() {
 
 #[test]
 fn restore_before_hotkey_boundary_waits_for_the_matching_delivery() {
+    let mut controller = ready();
+    controller.handle(AppEvent::TriggerPressed);
+    controller.handle(AppEvent::TriggerReleased { short: false });
+    let mut capture = DictationCapture::default();
+    capture.begin();
+    let generation = capture.expect_preparation().unwrap();
+    assert!(capture.accept(generation, controller.status()));
+    assert!(capture.accept_recognition(Some(generation)));
+
     let mut fence = HotkeyPreflight::default();
     let marker = fence.marker();
-    fence.paste = Some((marker, 2, PasteOutcome::Delivered));
-    let stale = PasteOutcome::Restored(Ok(()));
-    let previous = fence.defer_restore(1, stale);
+    fence.await_paste(marker, generation, PasteOutcome::Delivered);
+    let previous = fence.defer_restore(generation - 1, PasteOutcome::Restored(Ok(())));
     assert_eq!(previous, Some(PasteOutcome::Restored(Ok(()))));
-    assert!(fence.restored.is_none());
-
+    assert!(fence.paste.as_ref().unwrap().restored.is_none());
     let failed = PasteOutcome::Restored(Err(InsertError::PasteboardRestore));
-    assert!(fence.defer_restore(2, failed).is_none());
+    assert!(fence.defer_restore(generation, failed).is_none());
     assert!(fence.take_paste(marker + 1).is_none());
-    assert_eq!(fence.take_paste(marker), Some((2, PasteOutcome::Delivered)));
-    let expected = PasteOutcome::Restored(Err(InsertError::PasteboardRestore));
-    assert_eq!(fence.restored.take(), Some((2, expected)));
+    assert!(controller.handle(AppEvent::TriggerPressed).is_empty());
+
+    let pending = fence.take_paste(marker).unwrap();
+    assert_eq!(pending.generation, generation);
+    let mut outcomes = pending.outcomes();
+    let delivery = outcomes.next().unwrap();
+    assert_eq!(delivery, PasteOutcome::Delivered);
+    controller.handle(delivery.foreground_event(generation, &capture).unwrap());
+    assert_eq!(controller.status(), &AppStatus::Ready);
+    assert!(capture.abandon_unless_active(controller.status()));
+    let restored = outcomes.next().unwrap();
+    assert_eq!(
+        restored,
+        PasteOutcome::Restored(Err(InsertError::PasteboardRestore))
+    );
+    controller.handle(restored.foreground_event(generation, &capture).unwrap());
+    assert!(matches!(
+        controller.status(),
+        AppStatus::Error {
+            recoverable: true,
+            ..
+        }
+    ));
+    assert!(outcomes.next().is_none());
     assert!(fence.take_paste(marker).is_none());
-    assert!(fence.restored.is_none());
+}
+
+#[test]
+fn capture_limit_and_release_finish_only_once_in_either_order() {
+    for (first, second, delay_ms) in [
+        (
+            AppEvent::CaptureLimitReached,
+            AppEvent::TriggerReleased { short: false },
+            0,
+        ),
+        (
+            AppEvent::TriggerReleased { short: false },
+            AppEvent::CaptureLimitReached,
+            180,
+        ),
+    ] {
+        let mut controller = ready();
+        let mut capture = DictationCapture::default();
+        assert_eq!(
+            controller.handle(AppEvent::TriggerPressed),
+            vec![Effect::StartCapture]
+        );
+        capture.begin();
+        assert_eq!(
+            controller.handle(first),
+            vec![Effect::FinishCaptureAfter { delay_ms }]
+        );
+        assert!(controller.handle(second).is_empty());
+        assert_eq!(controller.status(), &AppStatus::Recognizing);
+        assert_eq!(capture.expect_preparation(), Some(capture.generation()));
+        assert!(capture.expect_preparation().is_none());
+    }
 }
 
 #[test]

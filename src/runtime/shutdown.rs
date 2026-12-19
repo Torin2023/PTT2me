@@ -16,7 +16,12 @@ impl AsrShutdown {
         self.started = Some(now);
         true
     }
-    fn report_failure(&mut self, now: Instant, cleaned: bool, cleanup_failed: bool) -> bool {
+    pub(super) fn report_failure(
+        &mut self,
+        now: Instant,
+        cleaned: bool,
+        cleanup_failed: bool,
+    ) -> bool {
         if cleaned || self.failure_reported {
             return false;
         }
@@ -157,22 +162,6 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn asynchronous_shutdown_reports_deadline_once_and_keeps_waiting_for_ack() {
-        let now = std::time::Instant::now();
-        let mut shutdown = AsrShutdown::default();
-        assert!(shutdown.begin(now));
-        assert!(!shutdown.begin(now));
-        assert!(!shutdown.report_failure(now, false, false));
-        assert!(shutdown.report_failure(now + ASR_SHUTDOWN_TIMEOUT, false, false));
-        assert!(!shutdown.report_failure(now + ASR_SHUTDOWN_TIMEOUT, false, false));
-        assert!(
-            shutdown.started.is_some(),
-            "timeout must retain shutdown ownership"
-        );
-        assert!(!shutdown.report_failure(now, true, true));
-    }
 
     #[test]
     fn shutdown_retry_does_not_extend_the_deadline() {

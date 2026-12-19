@@ -172,6 +172,18 @@ impl<I: PasteInsertion> PasteFlow<I> {
             if generation == self.generation)
     }
 
+    // A failed restore can retry in Drop. Release that owner before the
+    // caller handles the outcome and takes the next clipboard snapshot.
+    pub(super) fn advance(
+        mut self,
+        kind: TimerKind,
+        boundary: &mut impl PasteFlowBoundary,
+    ) -> (Option<Self>, Option<PasteOutcome>) {
+        let outcome = self.handle_timer(kind, boundary);
+        let pending = if self.is_finished() { None } else { Some(self) };
+        (pending, outcome)
+    }
+
     pub(super) fn handle_timer(
         &mut self,
         kind: TimerKind,
