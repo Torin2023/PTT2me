@@ -274,3 +274,60 @@ fn guarded_owner_step_can_pump_timers_without_reborrowing_pointee() {
     assert_eq!(*owner, 1);
     source.close();
 }
+
+#[test]
+fn restore_before_hotkey_boundary_waits_for_the_matching_delivery() {
+    let mut fence = HotkeyPreflight::default();
+    let marker = fence.marker();
+    fence.paste = Some((marker, 2, PasteOutcome::Delivered));
+    let stale = PasteOutcome::Restored(Ok(()));
+    let previous = fence.defer_restore(1, stale);
+    assert_eq!(previous, Some(PasteOutcome::Restored(Ok(()))));
+    assert!(fence.restored.is_none());
+
+    let failed = PasteOutcome::Restored(Err(InsertError::PasteboardRestore));
+    assert!(fence.defer_restore(2, failed).is_none());
+    assert!(fence.take_paste(marker + 1).is_none());
+    assert_eq!(fence.take_paste(marker), Some((2, PasteOutcome::Delivered)));
+    let expected = PasteOutcome::Restored(Err(InsertError::PasteboardRestore));
+    assert_eq!(fence.restored.take(), Some((2, expected)));
+    assert!(fence.take_paste(marker).is_none());
+    assert!(fence.restored.is_none());
+}
+
+#[test]
+fn a_cancelled_dictation_cannot_deliver_into_a_new_submission() {
+    let mut capture = DictationCapture::default();
+    capture.begin();
+    let old = capture.expect_preparation().unwrap();
+    assert!(capture.accept(old, &AppStatus::Recognizing));
+    capture.abandon();
+    capture.begin();
+    let new = capture.expect_preparation().unwrap();
+    assert!(!capture.accept(old, &AppStatus::Recognizing));
+    assert!(capture.accept(new, &AppStatus::Recognizing));
+    assert!(!capture.accept_recognition(None));
+    assert!(!capture.accept_recognition(Some(old)));
+    assert!(capture.accept_recognition(Some(new)));
+    assert!(!capture.accept_recognition(Some(new)));
+    let delivery = PasteOutcome::Delivered.foreground_event(old, &capture);
+    assert!(delivery.is_none());
+}
+
+#[test]
+fn waiting_phrase_survives_a_busy_clipboard_and_is_consumed_once() {
+    let mut queue = InsertionQueue::default();
+    for generation in [4, 5] {
+        let inserted = queue.park(QueuedInsertion {
+            generation,
+            text: generation.to_string(),
+            append_space: false,
+        });
+        assert_eq!(inserted, generation == 4);
+    }
+    assert!(queue.take_if_unblocked(true).is_none());
+    let phrase = queue.take_if_unblocked(false).unwrap();
+    assert_eq!(phrase.generation, 4);
+    assert_eq!(phrase.text, "4");
+    assert!(queue.take_if_unblocked(false).is_none());
+}

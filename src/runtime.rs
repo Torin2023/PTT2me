@@ -902,6 +902,21 @@ struct HotkeyPreflight {
     assignment: Option<(u64, HotkeySignal)>,
 }
 impl HotkeyPreflight {
+    // Restoration may complete before the keyboard queue reaches the paste marker.
+    fn defer_restore(&mut self, generation: u64, outcome: PasteOutcome) -> Option<PasteOutcome> {
+        if matches!(outcome, PasteOutcome::Restored(_))
+            && self
+                .paste
+                .as_ref()
+                .is_some_and(|(_, origin, _)| *origin == generation)
+        {
+            self.restored = Some((generation, outcome));
+            None
+        } else {
+            Some(outcome)
+        }
+    }
+
     fn take_paste(&mut self, marker: u64) -> Option<(u64, PasteOutcome)> {
         if self.paste.as_ref().is_none_or(|(id, _, _)| *id != marker) {
             return None;
@@ -2471,16 +2486,9 @@ impl Runtime {
             }
             PasteOutcome::Restored(Ok(())) => {}
         }
-        if matches!(outcome, PasteOutcome::Restored(_))
-            && self
-                .preflight
-                .paste
-                .as_ref()
-                .is_some_and(|(_, origin, _)| *origin == generation)
-        {
-            self.preflight.restored = Some((generation, outcome));
+        let Some(outcome) = self.preflight.defer_restore(generation, outcome) else {
             return;
-        }
+        };
         if matches!(
             outcome,
             PasteOutcome::Delivered | PasteOutcome::PasteFailed(_)
