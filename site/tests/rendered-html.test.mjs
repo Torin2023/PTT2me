@@ -134,7 +134,8 @@ test("announces the maintenance release and retains the 2.0.3 menu guide in both
     const html = await response.text();
     const releaseNotes = html.match(/<section[^>]*id="new"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(releaseNotes, /Версия 2\.0\.4/);
-    assert.match(releaseNotes, /для проверки сведений о новых версиях/);
+    assert.match(releaseNotes, /после сбоя распознавания\s+в поле ввода могла попасть отменённая фраза/);
+    assert.match(releaseNotes, /по-прежнему останется в буфере обмена/);
     assert.match(releaseNotes, /В меню с версии 2\.0\.3/);
     assert.match(releaseNotes, /Всё важное в одной строке/);
     assert.match(releaseNotes, /Проверка обновлений в подменю версии/);
