@@ -119,7 +119,7 @@ impl Runtime {
         self.hotkey.take();
         self.cancel_finish_timer();
         self.cancel_capture_limit_timer();
-        cancel_timer(&self.run_loop, &mut self.permission_timer);
+        cancel_timer(&self.run_loop, &mut self.permissions.timer);
         cancel_timer(&self.run_loop, &mut self.updater_timer);
         cancel_timer(&self.run_loop, &mut self.error_timer);
         cancel_timer(&self.run_loop, &mut self.insertion.timer);

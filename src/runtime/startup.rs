@@ -1,6 +1,13 @@
 //! Verify the model before beginning the permission migration.
 use super::*;
 
+pub(super) struct StartupRuntime {
+    pub(super) model_preparation: Option<ModelPreparationTask>,
+    pub(super) permission_migration: Option<PermissionMigrationTask>,
+    pub(super) prepared_model_paths: Option<ModelPaths>,
+    pub(super) permission_build_identity: Option<BuildIdentity>,
+}
+
 #[derive(Debug)]
 pub(super) enum ModelPreparationPlan {
     BeginPermissionMigration(ModelPaths),
@@ -222,7 +229,7 @@ pub(super) fn prepare_runtime_model() -> Result<VerifiedModel, ModelStoreError> 
 
 impl Runtime {
     pub(super) fn drain_model_preparation(&mut self) -> bool {
-        let Some(plan) = ModelPreparationTask::poll(&mut self.model_preparation) else {
+        let Some(plan) = ModelPreparationTask::poll(&mut self.startup.model_preparation) else {
             return false;
         };
         debug_assert_eq!(
@@ -241,19 +248,19 @@ impl Runtime {
     }
 
     fn begin_permission_migration(&mut self, paths: ModelPaths) {
-        if self.permission_migration.is_some() {
+        if self.startup.permission_migration.is_some() {
             return;
         }
         self.dispatch(AppEvent::PermissionMigrationStarted);
-        self.prepared_model_paths = Some(paths.clone());
+        self.startup.prepared_model_paths = Some(paths.clone());
         let (events, worker) = spawn_permission_migration_worker(paths, self.notifier.clone());
-        self.permission_migration = Some(PermissionMigrationTask::new(events, worker));
+        self.startup.permission_migration = Some(PermissionMigrationTask::new(events, worker));
     }
 
     pub(super) fn retry_permission_migration(&mut self) {
         let Some(paths) = PermissionMigrationTask::retry_paths(
-            self.permission_migration.as_ref(),
-            &mut self.prepared_model_paths,
+            self.startup.permission_migration.as_ref(),
+            &mut self.startup.prepared_model_paths,
         ) else {
             return;
         };
@@ -262,14 +269,14 @@ impl Runtime {
 
     pub(super) fn drain_permission_migration(&mut self) -> bool {
         let Some(outcome) = PermissionMigrationTask::poll(
-            &mut self.permission_migration,
-            &mut self.prepared_model_paths,
+            &mut self.startup.permission_migration,
+            &mut self.startup.prepared_model_paths,
         ) else {
             return false;
         };
         match outcome {
             PermissionMigrationOutcome::Completed(paths, success) => {
-                self.permission_build_identity = match success {
+                self.startup.permission_build_identity = match success {
                     PermissionMigrationSuccess::Release(identity) => Some(identity),
                     PermissionMigrationSuccess::DevelopmentBypass => None,
                 };
@@ -291,12 +298,14 @@ impl Runtime {
     }
 
     pub(super) fn begin_model_preparation(&mut self) {
-        let Some(event) = ModelPreparationTask::start_event(self.model_preparation.as_ref()) else {
+        let Some(event) =
+            ModelPreparationTask::start_event(self.startup.model_preparation.as_ref())
+        else {
             return;
         };
         self.dispatch(event);
         let (events, worker) = spawn_model_preparation_worker(self.notifier.clone());
-        self.model_preparation = Some(ModelPreparationTask::new(events, worker));
+        self.startup.model_preparation = Some(ModelPreparationTask::new(events, worker));
     }
 }
 

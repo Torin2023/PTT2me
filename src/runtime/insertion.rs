@@ -149,11 +149,61 @@ impl<I: PasteInsertion> InsertionRuntime<I> {
 }
 
 impl Runtime {
+    pub(super) fn handle_paste_outcome(&mut self, generation: u64, outcome: PasteOutcome) {
+        match &outcome {
+            PasteOutcome::Delivered => {
+                tracing::debug!(
+                    method = "clipboard",
+                    lifecycle = "text_inserted",
+                    generation
+                );
+                // Consume the busy prefix before Ready. Never replay a press
+                // made before Command-V, even when a source pass was delayed.
+            }
+            PasteOutcome::PasteFailed(error) | PasteOutcome::Restored(Err(error)) => {
+                tracing::warn!(
+                    error_category = "dictation_clipboard",
+                    generation,
+                    stage = if matches!(outcome, PasteOutcome::PasteFailed(_)) {
+                        "paste"
+                    } else {
+                        "restore"
+                    }
+                );
+                log_text_insertion_error(*error);
+            }
+            PasteOutcome::Restored(Ok(())) => {}
+        }
+        let Some(outcome) = self.preflight.defer_restore(generation, outcome) else {
+            return;
+        };
+        if matches!(
+            outcome,
+            PasteOutcome::Delivered | PasteOutcome::PasteFailed(_)
+        ) {
+            let marker = self.preflight.marker();
+            if self
+                .notifier
+                .send(&self.hotkey_sender, HotkeySignal::Boundary(marker))
+            {
+                self.preflight.await_paste(marker, generation, outcome);
+                return;
+            }
+            // A broken local hotkey channel cannot establish a safe prefix.
+            // Fail closed, without leaving clipboard/shutdown ownership parked.
+            self.begin_shutdown();
+            return;
+        }
+        if let Some(event) = outcome.foreground_event(generation, &self.dictation_capture) {
+            self.dispatch(event);
+        }
+    }
+
     pub(super) fn enqueue_insertion(&mut self, text: String) {
         let queued = QueuedInsertion {
             generation: self.dictation_capture.generation(),
             text,
-            append_space: self.output_preferences.current().append_space,
+            append_space: self.settings.output.current().append_space,
         };
         if !self.insertion.queue.park(queued) {
             tracing::error!(error_category = "insertion_queue_occupied");
@@ -233,7 +283,7 @@ impl Runtime {
                 let flow = PasteFlow::begin(
                     queued.generation,
                     insertion,
-                    self.output_preferences.current().restore_delay,
+                    self.settings.output.current().restore_delay,
                     self,
                 );
                 self.insertion.pending = Some(flow);

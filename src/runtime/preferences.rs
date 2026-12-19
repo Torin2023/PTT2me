@@ -1,6 +1,12 @@
 //! Publish preferences to the menu and keyboard gate before persistence.
 use super::*;
 
+pub(super) struct PreferenceState {
+    pub(super) input: RuntimePreferences<SystemPreferenceStore>,
+    pub(super) output: OutputPreferenceController<SystemOutputPreferenceStore>,
+    pub(super) asr: AsrPreferenceController<SystemAsrPreferenceStore>,
+}
+
 pub(super) struct RuntimePreferences<R: RawPreferenceStore> {
     current: Preferences,
     repository: PreferenceRepository<R>,
@@ -146,35 +152,34 @@ impl Runtime {
             command,
             MenuCommand::SetAppendSpace(_) | MenuCommand::SetClipboardRestoreDelay(_)
         ) {
-            if apply_output_menu_command(command, &mut self.output_preferences).is_err() {
+            if apply_output_menu_command(command, &mut self.settings.output).is_err() {
                 tracing::warn!(error_category = "output_preference_persistence");
             }
             self.menu
-                .render_append_space(self.output_preferences.current().append_space);
+                .render_append_space(self.settings.output.current().append_space);
             self.menu
-                .render_clipboard_restore_delay(self.output_preferences.current().restore_delay);
+                .render_clipboard_restore_delay(self.settings.output.current().restore_delay);
             return;
         }
 
         if let MenuCommand::SetAsrProfile(profile) = command {
-            if self.asr_preferences.select(profile).is_err() {
+            if self.settings.asr.select(profile).is_err() {
                 tracing::warn!(error_category = "asr_profile_persistence");
             }
-            self.menu
-                .render_asr_profile(self.asr_preferences.snapshot());
+            self.menu.render_asr_profile(self.settings.asr.snapshot());
             return;
         }
 
-        if self.preferences.apply_in_memory(command).is_ok() {
+        if self.settings.input.apply_in_memory(command).is_ok() {
             self.publish_preferences();
         }
     }
 
     pub(super) fn publish_preferences(&mut self) {
-        let preferences = self.preferences.current();
+        let preferences = self.settings.input.current();
         self.menu.render_preferences(preferences);
         self.hotkey_control.set_preferences(preferences);
-        if self.preferences.persist().is_err() {
+        if self.settings.input.persist().is_err() {
             tracing::warn!(error_category = "preference_persistence");
         }
     }

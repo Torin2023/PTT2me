@@ -106,10 +106,10 @@ impl Runtime {
         match result {
             Some(Ok(AsrEvent::Loaded(Ok(())))) => {
                 self.asr_recovery.loaded();
-                self.permission_retry.restart();
+                self.permissions.retry.restart();
                 self.poll_permissions();
                 self.dispatch(AppEvent::ModelLoaded(Ok(())));
-                if self.tap_needs_retry {
+                if self.permissions.tap_needs_retry {
                     self.observe_tap_state(TapState::Lost);
                 }
             }
