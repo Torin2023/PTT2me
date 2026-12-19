@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "dev": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext dev",
@@ -14,27 +14,27 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --ignore-pattern pages-dist"
   },
   "dependencies": {
-    "next": "16.4.5",
+    "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.67.0",
+    "@cloudflare/vite-plugin": "1.72.3",
     "@tailwindcss/postcss": "4.3.3",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.1.1",
-    "@vitejs/plugin-rsc": "0.5.38",
+    "@vitejs/plugin-rsc": "0.5.41",
     "eslint": "9.39.4",
-    "eslint-config-next": "16.4.5",
-    "miniflare": "5.20261101.0-beta",
+    "eslint-config-next": "16.5.3",
+    "miniflare": "5.20261210.1",
     "react-server-dom-webpack": "19.3.1",
     "tailwindcss": "4.3.3",
     "typescript": "5.9.3",
-    "vinext": "1.4.2",
-    "vite": "8.3.5",
-    "wrangler": "4.157.0"
+    "vinext": "1.4.9",
+    "vite": "8.4.4",
+    "wrangler": "4.175.0"
   },
   "overrides": {
     "satori": {

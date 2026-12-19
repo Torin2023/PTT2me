@@ -112,7 +112,7 @@ jobs:
         if: needs.scope.outputs.site == 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 22.13.0
+          node-version: 22.24.0
           cache: npm
           cache-dependency-path: site/package-lock.json
 
