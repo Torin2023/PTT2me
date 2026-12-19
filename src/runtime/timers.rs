@@ -7,6 +7,7 @@ use core_foundation::runloop::{
 };
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TimerKind {
     AsrWatchdog,
@@ -40,6 +41,7 @@ pub(super) struct ScheduledTimer {
     timer: CFRunLoopTimer,
     pub(super) context: Rc<TimerContext>,
 }
+
 impl ScheduledTimer {
     pub(super) fn new(
         run_loop: &CFRunLoop,
@@ -55,6 +57,8 @@ impl ScheduledTimer {
             queue,
             notifier,
         });
+        // Core Foundation retains its own strong reference via the callbacks
+        // below. ScheduledTimer keeps the original until invalidation.
         let mut cf_context = CFRunLoopTimerContext {
             version: 0,
             info: Rc::as_ptr(&context).cast_mut().cast(),
@@ -73,6 +77,7 @@ impl ScheduledTimer {
         run_loop.add_timer(&timer, unsafe { kCFRunLoopCommonModes });
         Self { timer, context }
     }
+
     pub(super) fn remove(self, run_loop: &CFRunLoop) {
         self.context.active.set(false);
         unsafe {
@@ -81,6 +86,7 @@ impl ScheduledTimer {
         run_loop.remove_timer(&self.timer, unsafe { kCFRunLoopCommonModes });
     }
 }
+
 impl Drop for ScheduledTimer {
     fn drop(&mut self) {
         self.context.active.set(false);
@@ -89,17 +95,25 @@ impl Drop for ScheduledTimer {
         };
     }
 }
+
 extern "C" fn retain_timer_context(info: *const c_void) -> *const c_void {
+    // SAFETY: info is Rc::as_ptr for the live TimerContext passed to CF.
     unsafe { Rc::increment_strong_count(info.cast::<TimerContext>()) };
     info
 }
+
 extern "C" fn release_timer_context(info: *const c_void) {
+    // SAFETY: balance exactly one successful retain by Core Foundation.
     unsafe { drop(Rc::from_raw(info.cast::<TimerContext>())) };
 }
+
 pub(super) const fn milliseconds_to_seconds(milliseconds: u64) -> f64 {
     milliseconds as f64 / 1_000.0
 }
+
 pub(super) extern "C" fn timer_fired(_timer: CFRunLoopTimerRef, raw_context: *mut c_void) {
+    // SAFETY: CF holds the context for the callback. Take a separate strong
+    // reference for this scope, even when cancellation suppresses delivery.
     let result = catch_unwind(AssertUnwindSafe(|| unsafe {
         let ptr = raw_context.cast::<TimerContext>();
         Rc::increment_strong_count(ptr);

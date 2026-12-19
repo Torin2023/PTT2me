@@ -27,7 +27,7 @@ impl<R: RawPreferenceStore> RuntimePreferences<R> {
     // The live UI splits mutation from persistence so menu and gate state are
     // updated before synchronous user-defaults I/O; this combined form is the
     // repository-level command contract exercised by the focused unit test.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(super) fn apply(&mut self, command: MenuCommand) -> Result<(), ()> {
         self.apply_in_memory(command)?;
         self.persist().map_err(|_| ())

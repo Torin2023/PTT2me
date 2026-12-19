@@ -254,6 +254,52 @@ mod tests {
     use crate::asr_process::held_after_cleanup_supervisor_for_test;
 
     #[test]
+    fn supervisor_restart_uses_the_active_profile_until_the_next_launch() {
+        use crate::asr::AsrProfile;
+        use crate::asr_preferences::{
+            AsrPreferenceController, AsrPreferenceError, RawAsrPreferenceStore,
+        };
+
+        struct SavedProfile(Option<String>);
+        impl RawAsrPreferenceStore for &mut SavedProfile {
+            fn profile(&self) -> Option<String> {
+                self.0.clone()
+            }
+            fn set_profile(&mut self, value: &str) -> Result<(), AsrPreferenceError> {
+                self.0 = Some(value.to_owned());
+                Ok(())
+            }
+        }
+
+        for (active, selected) in [
+            (AsrProfile::Balanced, AsrProfile::Fast),
+            (AsrProfile::Fast, AsrProfile::Balanced),
+        ] {
+            let mut store = SavedProfile(Some(active.key().to_owned()));
+            let mut preferences = AsrPreferenceController::load(&mut store);
+            let mut task =
+                AsrTask::spawn_notified(EventNotifier::default(), preferences.snapshot().active);
+            preferences.select(selected).unwrap();
+            // Stop and restart the real supervisor without sending a model Load.
+            task.stop();
+            let limit = Instant::now() + Duration::from_secs(4);
+            while !task.cleanup_complete() {
+                assert!(Instant::now() < limit);
+                std::thread::yield_now();
+            }
+            assert!(task.prepare_explicit_retry());
+            assert_eq!(
+                task.supervisor.saved_worker_args(),
+                ["--asr-worker", "--profile", active.key()]
+            );
+            assert_eq!(
+                AsrPreferenceController::load(&mut store).snapshot().active,
+                selected
+            );
+        }
+    }
+
+    #[test]
     fn production_timeouts_are_unchanged() {
         assert_eq!(AsrOperation::Load.timeout(), Duration::from_secs(180));
         assert_eq!(AsrOperation::Transcribe.timeout(), Duration::from_secs(60));

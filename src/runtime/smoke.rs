@@ -2,6 +2,7 @@
 use super::*;
 use std::path::PathBuf;
 use std::process::{Child, Command};
+
 const SMOKE_MODEL_TIMEOUT: Duration = Duration::from_secs(180);
 const SMOKE_CHILD_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const SMOKE_TIMEOUT_EXIT_CODE: i32 = 124;
