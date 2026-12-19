@@ -1,3 +1,5 @@
+mod recognition;
+use recognition::RecognitionRuntime;
 mod capture;
 #[cfg(test)]
 pub(crate) use capture::capture_result_event;
@@ -1028,10 +1030,8 @@ pub struct Runtime {
     hotkey: Option<HotkeyListener>,
     hotkey_sender: Sender<HotkeySignal>,
     hotkey_events: Receiver<HotkeySignal>,
-    asr: AsrTask,
+    recognition: RecognitionRuntime,
     asr_recovery: AsrRecovery,
-    asr_generation: Option<u64>,
-    asr_phase_started: Option<(&'static str, Instant)>,
     asr_shutdown: AsrShutdown,
     model_preparation: Option<ModelPreparationTask>,
     permission_migration: Option<PermissionMigrationTask>,
@@ -1045,9 +1045,6 @@ pub struct Runtime {
     timer_events: Rc<RefCell<VecDeque<Rc<TimerContext>>>>,
     next_lane: usize,
     preflight: HotkeyPreflight,
-    asr_timer: Option<ScheduledTimer>,
-    asr_timer_deadline: Option<Instant>,
-    cleanup_check_ms: u64,
     permission_retry: PermissionRetry,
     permission_setup_started: bool,
     updater_timer: Option<ScheduledTimer>,
@@ -1182,10 +1179,8 @@ impl Runtime {
             hotkey: None,
             hotkey_sender,
             hotkey_events,
-            asr,
+            recognition: RecognitionRuntime::new(asr),
             asr_recovery: AsrRecovery::default(),
-            asr_generation: None,
-            asr_phase_started: None,
             asr_shutdown: AsrShutdown::default(),
             model_preparation: Some(model_preparation),
             permission_migration: None,
@@ -1199,9 +1194,6 @@ impl Runtime {
             timer_events: Rc::default(),
             next_lane: 0,
             preflight: HotkeyPreflight::default(),
-            asr_timer: None,
-            asr_timer_deadline: None,
-            cleanup_check_ms: 10,
             permission_retry: PermissionRetry::default(),
             permission_setup_started: false,
             updater_timer: None,
@@ -1262,8 +1254,7 @@ impl Runtime {
     fn handle_timer(&mut self, kind: TimerKind) {
         match kind {
             TimerKind::AsrWatchdog => {
-                cancel_timer(&self.run_loop, &mut self.asr_timer);
-                self.asr_timer_deadline = None;
+                self.recognition.cancel_watchdog(&self.run_loop);
             }
             TimerKind::AutomaticUpdateCheck => self.handle_automatic_update_timer(),
             TimerKind::PollPermissions => {
@@ -1329,7 +1320,9 @@ impl Runtime {
             || started.elapsed(),
         );
         self.next_lane = next_lane;
-        if self.controller.status() == &AppStatus::AsrCleanupPending && self.asr.retry_ready() {
+        if self.controller.status() == &AppStatus::AsrCleanupPending
+            && self.recognition.task.retry_ready()
+        {
             self.dispatch(AppEvent::AsrUnavailable);
         }
         self.try_orderly_quit();
@@ -1397,96 +1390,14 @@ impl Runtime {
         }
     }
 
-    fn drain_asr_result(&mut self) -> bool {
-        let Some(result) = self.asr.poll_one(Instant::now()) else {
-            return false;
-        };
-        if result.is_some() {
-            let outcome = if matches!(
-                &result,
-                Some(Ok(AsrEvent::Loaded(Ok(())) | AsrEvent::Recognized(Ok(_))))
-            ) {
-                "ok"
-            } else {
-                "error"
-            };
-            if let Some((phase, started)) = self.asr_phase_started.take() {
-                performance_diagnostics::log(phase, started.elapsed(), outcome);
-            }
-        }
-        match result {
-            Some(Ok(AsrEvent::Loaded(Ok(())))) => {
-                self.asr_recovery.loaded();
-                self.permission_retry.restart();
-                self.poll_permissions();
-                self.dispatch(AppEvent::ModelLoaded(Ok(())));
-                if self.tap_needs_retry {
-                    self.observe_tap_state(TapState::Lost);
-                }
-            }
-            Some(Ok(AsrEvent::Loaded(Err(_)))) => self.handle_asr_error(AsrTaskError::WorkerFailed),
-            Some(Ok(AsrEvent::Recognized(result))) => {
-                if self
-                    .dictation_capture
-                    .accept_recognition(self.asr_generation.take())
-                {
-                    self.dispatch(AppEvent::RecognitionFinished(result));
-                }
-            }
-            Some(Err(error)) => self.handle_asr_error(error),
-            None => {} // consumed stale completion still counts toward budget
-        }
-        true
-    }
-
-    fn refresh_asr_watchdog(&mut self) {
-        let cleanup_pending = (self.controller.status() == &AppStatus::AsrCleanupPending
-            && !self.asr.retry_ready())
-            || (self.asr_shutdown.started.is_some() && !self.asr.cleanup_complete());
-        let now = Instant::now();
-        let deadline = asr_wake_deadline(
-            now,
-            self.asr.next_deadline(),
-            cleanup_pending,
-            self.asr_timer_deadline,
-            &mut self.cleanup_check_ms,
-        );
-        if deadline == self.asr_timer_deadline {
-            return;
-        }
-        cancel_timer(&self.run_loop, &mut self.asr_timer);
-        self.asr_timer_deadline = deadline;
-        if let Some(deadline) = deadline {
-            // Ceiling, minimum 1 ms: an early CF firing cannot create a spin.
-            let delay = deadline
-                .saturating_duration_since(now)
-                .as_nanos()
-                .div_ceil(1_000_000)
-                .max(1) as u64;
-            self.asr_timer = Some(ScheduledTimer::new(
-                &self.run_loop,
-                self.timer_events.clone(),
-                self.notifier.clone(),
-                TimerKind::AsrWatchdog,
-                delay,
-            ));
-        }
-    }
-
     fn handle_asr_error(&mut self, error: AsrTaskError) {
         tracing::error!(error_category = "asr_worker", error = ?error);
-        self.asr_phase_started = None;
-        // Cleanup checks must not inherit the retired operation's (possibly
-        // minutes-away) watchdog deadline.
-        cancel_timer(&self.run_loop, &mut self.asr_timer);
-        self.asr_timer_deadline = None;
-        self.asr.invalidate();
-        self.asr_generation = None;
+        self.recognition.invalidate(&self.run_loop);
         cancel_timer(&self.run_loop, &mut self.error_timer);
         self.dispatch(AppEvent::AsrUnavailable);
         if let Some(paths) = self.asr_recovery.failure() {
             self.reload_asr(paths);
-        } else if !self.asr.retry_ready() {
+        } else if !self.recognition.task.retry_ready() {
             self.dispatch(AppEvent::AsrCleanupPending);
         }
     }
@@ -1496,13 +1407,13 @@ impl Runtime {
             return;
         }
         self.dispatch(AppEvent::AsrRecoveryStarted);
-        if let Err(error) = self.send_asr(
+        if let Err(error) = self.recognition.send(
             AsrCommand::Load(paths),
             performance_diagnostics::ASR_WORKER_LOAD,
         ) {
             tracing::error!(error_category = "asr_reload", error = ?error);
             self.asr_recovery.unavailable = true;
-            self.dispatch(if self.asr.retry_ready() {
+            self.dispatch(if self.recognition.task.retry_ready() {
                 AppEvent::AsrUnavailable
             } else {
                 AppEvent::AsrCleanupPending
@@ -1514,7 +1425,7 @@ impl Runtime {
         if self.controller.status() != &AppStatus::AsrUnavailable {
             return;
         }
-        if self.asr.prepare_explicit_retry() {
+        if self.recognition.task.prepare_explicit_retry() {
             if let Some(paths) = self.asr_recovery.retry() {
                 self.reload_asr(paths);
             }
@@ -1608,7 +1519,7 @@ impl Runtime {
                 self.dispatch(AppEvent::PermissionMigrationCompleted);
                 self.start_permission_setup();
                 self.asr_recovery.paths = Some(result.paths.clone());
-                if let Err(error) = self.send_asr(
+                if let Err(error) = self.recognition.send(
                     AsrCommand::Load(result.paths),
                     performance_diagnostics::ASR_WORKER_LOAD,
                 ) {
@@ -1752,7 +1663,7 @@ impl Runtime {
         }
         self.menu_readiness.set_ready(false);
         self.dictation_capture.abandon();
-        self.asr_generation = None;
+        self.recognition.generation = None;
         self.insertion_queue.0 = None;
         self.preflight = HotkeyPreflight::default();
         self.capture.audio_preparation.stop();
@@ -1769,9 +1680,8 @@ impl Runtime {
                 tracing::warn!(error_category = "pasteboard_restore_on_shutdown");
             }
         }
-        cancel_timer(&self.run_loop, &mut self.asr_timer);
-        self.asr_timer_deadline = None;
-        self.asr.stop();
+        self.recognition.cancel_watchdog(&self.run_loop);
+        self.recognition.task.stop();
     }
 
     fn try_orderly_quit(&mut self) {
@@ -1786,11 +1696,12 @@ impl Runtime {
         if self.asr_shutdown.started.is_none() {
             return;
         }
-        let cleaned = self.asr.cleanup_complete();
-        if self
-            .asr_shutdown
-            .report_failure(Instant::now(), cleaned, self.asr.cleanup_failed())
-        {
+        let cleaned = self.recognition.task.cleanup_complete();
+        if self.asr_shutdown.report_failure(
+            Instant::now(),
+            cleaned,
+            self.recognition.task.cleanup_failed(),
+        ) {
             tracing::error!(error_category = "asr_shutdown_cleanup_pending");
         }
         if cleaned {
@@ -1807,11 +1718,11 @@ impl Runtime {
         let runtime = unsafe { self.get_unchecked_mut() };
         runtime.begin_shutdown();
         runtime.refresh_asr_watchdog();
-        let cleaned = runtime.asr.cleanup_complete();
+        let cleaned = runtime.recognition.task.cleanup_complete();
         if runtime.asr_shutdown.report_failure(
             Instant::now(),
             cleaned,
-            runtime.asr.cleanup_failed(),
+            runtime.recognition.task.cleanup_failed(),
         ) {
             tracing::error!(error_category = "asr_shutdown_cleanup_pending");
         }
@@ -2128,19 +2039,7 @@ impl Runtime {
             Effect::StartCapture => self.start_capture(),
             Effect::AbortCapture => self.abort_capture(),
             Effect::FinishCaptureAfter { delay_ms } => self.finish_capture_after(delay_ms),
-            Effect::Recognize(samples) => {
-                self.asr_generation = Some(self.dictation_capture.generation());
-                tracing::debug!(
-                    sample_count = samples.len(),
-                    lifecycle = "recognition_started"
-                );
-                if let Err(error) = self.send_asr(
-                    AsrCommand::Transcribe(samples),
-                    performance_diagnostics::ASR_WORKER_TRANSCRIPTION,
-                ) {
-                    self.handle_asr_error(error);
-                }
-            }
+            Effect::Recognize(samples) => self.recognize(samples),
             Effect::InsertText(text) => {
                 let queued = QueuedInsertion {
                     generation: self.dictation_capture.generation(),
@@ -2352,20 +2251,6 @@ impl Runtime {
         }
         self.render_updater_menu();
     }
-
-    fn send_asr(&mut self, command: AsrCommand, phase: &'static str) -> Result<(), AsrTaskError> {
-        let started = Instant::now();
-        match self.asr.send(command, started) {
-            Ok(()) => {
-                self.asr_phase_started = Some((phase, started));
-                Ok(())
-            }
-            Err(error) => {
-                performance_diagnostics::log(phase, started.elapsed(), "error");
-                Err(error)
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -2404,7 +2289,7 @@ impl Drop for Runtime {
         self.event_source.close();
         self.dictation_capture.abandon();
         self.capture.audio_preparation.stop();
-        cancel_timer(&self.run_loop, &mut self.asr_timer);
+        self.recognition.cancel_watchdog(&self.run_loop);
         cancel_timer(&self.run_loop, &mut self.updater_timer);
         cancel_timer(&self.run_loop, &mut self.permission_timer);
         cancel_timer(&self.run_loop, &mut self.capture.finish_timer);
@@ -2419,7 +2304,7 @@ impl Drop for Runtime {
         }
         self.capture.recorder.abort();
         self.hotkey.take();
-        self.asr.stop();
+        self.recognition.task.stop();
         self.model_preparation.take();
         self.permission_migration.take();
         self.updater.take();
