@@ -722,6 +722,32 @@ fn current_diverged_repair_incompatible_and_unpublished_states_are_distinct() {
 }
 
 #[test]
+fn release_requiring_macos_15_is_offered_only_at_or_above_its_declared_floor() {
+    let remote_commit = "0123456789abcdef0123456789abcdef01234567";
+    let (bytes, _) = manifest("1.0.6", 202608011200, remote_commit, "15.0");
+    for (running_macos, compatible) in [("13.7", false), ("14.7", false), ("15.0", true)] {
+        let mut updater = updater_with_installed(
+            "1.0.5",
+            202607310831,
+            "1111111111111111111111111111111111111111",
+            running_macos,
+        );
+        manual_manifest_result(&mut updater, bytes.clone(), ModelAvailability::Missing);
+        if compatible {
+            let (artifact, disposition) = offered_artifact(updater.state());
+            assert_eq!(disposition, "available");
+            assert_eq!(artifact.kind, ArtifactKind::Full);
+        } else {
+            assert!(matches!(
+                updater.state(),
+                UpdaterState::Incompatible { required_macos, outdated: true, .. }
+                    if required_macos.to_string() == "15.0"
+            ));
+        }
+    }
+}
+
+#[test]
 fn incompatible_automatic_check_stays_silent() {
     let (bytes, _) = manifest(
         "1.0.6",
