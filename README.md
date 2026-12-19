@@ -343,9 +343,11 @@ the verified candidate. Building the fixture alone does not test insertion.
 
 Preview 1.0.5 cannot discover newer builds. Versions 1.1.0 and 1.1.1 can check
 the signed stable channel, but their updater cannot download the build that
-contains its fix. Replace any of these versions once with the current Full DMG
-from the [official installation guide](https://torin2023.github.io/PTT2me/#install). Starting with 1.1.2, PTT2me can download subsequent signed updates
-through the flow described below.
+contains its fix. Use the [official installation guide](https://torin2023.github.io/PTT2me/#install)
+to choose the Full DMG for your macOS: 3.0.0 Preview on macOS 15 or later, or
+2.0.4 Preview on macOS 13 and 14. Replace the old app in Applications once.
+Starting with 1.1.2, PTT2me can download subsequent signed updates through the
+flow described below.
 
 - The first automatic manifest request starts no earlier than 60 seconds after
   launch. Later automatic requests run no more than once per 24 hours.
