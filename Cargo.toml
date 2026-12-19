@@ -74,3 +74,8 @@ required-features = ["test-support"]
 name = "asr_process"
 path = "tests/asr_process.rs"
 required-features = ["test-support"]
+
+[[test]]
+name = "native_dictation_input"
+path = "tests/native_dictation_input.rs"
+required-features = ["test-support"]
