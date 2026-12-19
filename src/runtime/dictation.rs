@@ -33,6 +33,12 @@ impl DictationCapture {
         &self.phase
     }
 
+    pub(super) fn is_inserting(&self, generation: u64, status: &AppStatus) -> bool {
+        self.generation == generation
+            && self.phase == CapturePhase::Inserting
+            && *status == AppStatus::Recognizing
+    }
+
     pub(super) fn begin(&mut self) {
         self.abandon();
         self.latest_started_generation = self.generation;

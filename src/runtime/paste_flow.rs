@@ -242,16 +242,14 @@ impl<I: PasteInsertion> PasteFlow<I> {
     }
 
     fn finish_restore(&mut self) -> PasteOutcome {
-        let result = self.insertion.restore();
-        self.state = PasteFlowState::Finished;
-        PasteOutcome::Restored(result)
+        PasteOutcome::Restored(self.restore_without_paste())
     }
 
     pub(super) fn is_finished(&self) -> bool {
         self.state == PasteFlowState::Finished
     }
 
-    pub(super) fn restore_on_shutdown(&mut self) -> Result<(), InsertError> {
+    pub(super) fn restore_without_paste(&mut self) -> Result<(), InsertError> {
         if self.is_finished() {
             return Ok(());
         }

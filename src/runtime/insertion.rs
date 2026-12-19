@@ -44,11 +44,11 @@ impl InsertionQueue {
         capture: &DictationCapture,
         status: &AppStatus,
     ) {
-        if self.0.as_ref().is_some_and(|queued| {
-            queued.generation != capture.generation()
-                || capture.phase() != &CapturePhase::Inserting
-                || *status != AppStatus::Recognizing
-        }) {
+        if self
+            .0
+            .as_ref()
+            .is_some_and(|queued| !capture.is_inserting(queued.generation, status))
+        {
             self.0 = None;
         }
     }
@@ -85,12 +85,50 @@ impl InsertionQueue {
 }
 
 /// One live clipboard transaction and one waiting phrase.
-#[derive(Default)]
-pub(super) struct InsertionRuntime {
+pub(super) struct InsertionRuntime<I = LeasedTextInsertion> {
     pub(super) timer: Option<ScheduledTimer>,
-    pub(super) pending: Option<PasteFlow<LeasedTextInsertion>>,
+    pub(super) pending: Option<PasteFlow<I>>,
     pub(super) queue: InsertionQueue,
     pub(super) preparation_deadline: Option<Instant>,
+}
+
+impl<I: PasteInsertion> InsertionRuntime<I> {
+    pub(super) fn new() -> Self {
+        Self {
+            timer: None,
+            pending: None,
+            queue: InsertionQueue::default(),
+            preparation_deadline: None,
+        }
+    }
+
+    pub(super) fn discard_unless_current(
+        &mut self,
+        capture: &DictationCapture,
+        status: &AppStatus,
+        run_loop: &CFRunLoop,
+    ) {
+        self.queue.discard_unless_current(capture, status);
+        // The ASR worker can disconnect in the gap between staging the text
+        // and Command-V. After delivery the old clipboard owner must instead
+        // keep its original restore timer, even as the next dictation starts.
+        if self.pending.as_ref().is_some_and(|flow| {
+            flow.state == PasteFlowState::AwaitingPaste
+                && !capture.is_inserting(flow.generation, status)
+        }) {
+            cancel_timer(run_loop, &mut self.timer);
+            if self.restore_pending().is_err() {
+                tracing::warn!(error_category = "pasteboard_restore_on_cancel");
+            }
+        }
+    }
+
+    pub(super) fn restore_pending(&mut self) -> Result<(), InsertError> {
+        match self.pending.take() {
+            Some(mut flow) => flow.restore_without_paste(),
+            None => Ok(()),
+        }
+    }
 }
 
 impl Runtime {
@@ -122,9 +160,11 @@ impl Runtime {
     }
 
     pub(super) fn drain_insertion_queue(&mut self) {
-        self.insertion
-            .queue
-            .discard_unless_current(&self.dictation_capture, self.controller.status());
+        self.insertion.discard_unless_current(
+            &self.dictation_capture,
+            self.controller.status(),
+            &self.run_loop,
+        );
         if self.asr_shutdown.started.is_some() {
             return;
         }

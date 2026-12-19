@@ -406,7 +406,7 @@ impl Runtime {
             updater_timer: None,
             permission_timer: None,
             error_timer: None,
-            insertion: InsertionRuntime::default(),
+            insertion: InsertionRuntime::new(),
             applied_permissions: PermissionSnapshot::default(),
             microphone_permissions: MicrophonePermissionRuntime::default(),
             tap_needs_retry: false,
@@ -787,9 +787,11 @@ impl Runtime {
             self.preflight.paste = None;
             self.preflight.restored = None;
         }
-        self.insertion
-            .queue
-            .discard_unless_current(&self.dictation_capture, self.controller.status());
+        self.insertion.discard_unless_current(
+            &self.dictation_capture,
+            self.controller.status(),
+            &self.run_loop,
+        );
         self.menu_readiness.set_ready(capture_start_allowed(
             self.controller.status(),
             self.insertion.pending.as_ref().map(|flow| flow.state),
@@ -949,10 +951,8 @@ impl Drop for Runtime {
         cancel_timer(&self.run_loop, &mut self.insertion.timer);
         cancel_timer(&self.run_loop, &mut self.error_timer);
         self.timer_events.borrow_mut().clear();
-        if let Some(mut flow) = self.insertion.pending.take() {
-            if flow.restore_on_shutdown().is_err() {
-                tracing::warn!(error_category = "pasteboard_restore_on_shutdown");
-            }
+        if self.insertion.restore_pending().is_err() {
+            tracing::warn!(error_category = "pasteboard_restore_on_shutdown");
         }
         self.capture.recorder.abort();
         self.hotkey.take();

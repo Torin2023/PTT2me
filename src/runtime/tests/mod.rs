@@ -1304,6 +1304,91 @@ fn restore_warning_does_not_override_non_ready_foreground_states() {
 }
 
 #[test]
+fn asr_disconnect_before_command_cancels_paste_and_invalidates_queued_timer() {
+    let run_loop = super::CFRunLoop::get_current();
+    let mut controller = recognizing_controller();
+    let mut capture = inserting_capture();
+    let generation = capture.generation();
+    let mut timers = TestPasteTimers::default();
+    let insertion = synthetic_insertion();
+    let events = Rc::clone(&insertion.events);
+    let mut lane = super::InsertionRuntime::new();
+    lane.pending = Some(PasteFlow::begin(
+        generation,
+        insertion,
+        ClipboardRestoreDelay::default(),
+        &mut timers,
+    ));
+    let timer = super::ScheduledTimer::new(
+        &run_loop,
+        Rc::default(),
+        super::EventNotifier::default(),
+        TimerKind::PasteCommand(generation),
+        30,
+    );
+    let token = timer.context.clone();
+    lane.timer = Some(timer);
+    lane.discard_unless_current(&capture, controller.status(), &run_loop);
+    assert!(token.active.get());
+    assert!(events.borrow().is_empty());
+
+    controller.handle(AppEvent::AsrUnavailable);
+    assert!(capture.abandon_unless_active(controller.status()));
+    lane.discard_unless_current(&capture, controller.status(), &run_loop);
+    controller.handle(AppEvent::AsrRecoveryStarted);
+    controller.handle(AppEvent::ModelLoaded(Ok(())));
+    lane.discard_unless_current(&capture, controller.status(), &run_loop);
+    if token.active.get() {
+        lane.pending
+            .as_mut()
+            .unwrap()
+            .handle_timer(token.kind, &mut timers);
+    }
+    assert_eq!(*events.borrow(), ["restore"]);
+    assert!(!token.active.get());
+    assert!(lane.pending.is_none() && lane.timer.is_none());
+    assert_eq!(controller.status(), &AppStatus::Ready);
+}
+
+#[test]
+fn asr_disconnect_after_command_preserves_existing_restore_deadline() {
+    let run_loop = super::CFRunLoop::get_current();
+    let mut controller = recognizing_controller();
+    let mut capture = inserting_capture();
+    let generation = capture.generation();
+    let mut timers = TestPasteTimers::default();
+    let insertion = synthetic_insertion();
+    let events = Rc::clone(&insertion.events);
+    let mut flow = PasteFlow::begin(
+        generation,
+        insertion,
+        ClipboardRestoreDelay::default(),
+        &mut timers,
+    );
+    timers.now_ms = 30;
+    let delivered = flow
+        .handle_timer(TimerKind::PasteCommand(generation), &mut timers)
+        .unwrap();
+    let mut lane = super::InsertionRuntime::new();
+    lane.pending = Some(flow);
+    controller.handle(AppEvent::AsrUnavailable);
+    assert!(capture.abandon_unless_active(controller.status()));
+    lane.discard_unless_current(&capture, controller.status(), &run_loop);
+    assert!(delivered.foreground_event(generation, &capture).is_none());
+    assert_eq!(*events.borrow(), ["paste"]);
+    let (deadline, kind) = timers.scheduled.pop().unwrap();
+    assert_eq!(deadline, 780);
+    timers.now_ms = deadline;
+    let mut flow = lane.pending.take().unwrap();
+    assert_eq!(
+        flow.handle_timer(kind, &mut timers),
+        Some(super::PasteOutcome::Restored(Ok(())))
+    );
+    assert!(flow.handle_timer(kind, &mut timers).is_none());
+    assert_eq!(*events.borrow(), ["paste", "restore"]);
+}
+
+#[test]
 fn queued_text_is_discarded_on_invalidation_and_never_revived_after_reload() {
     let mut capture = inserting_capture();
     let mut queue = super::InsertionQueue::default();
@@ -1358,8 +1443,8 @@ fn shutdown_restores_each_clipboard_phase_without_pasting_queued_text() {
         });
         capture.abandon();
         queue.discard_unless_current(&capture, &AppStatus::Recognizing);
-        assert_eq!(flow.restore_on_shutdown(), Ok(()));
-        assert_eq!(flow.restore_on_shutdown(), Ok(()));
+        assert_eq!(flow.restore_without_paste(), Ok(()));
+        assert_eq!(flow.restore_without_paste(), Ok(()));
         assert!(queue.take_if_unblocked(false).is_none());
         assert_eq!(
             flow.handle_timer(TimerKind::PasteCommand(1), &mut timers),
@@ -1793,7 +1878,7 @@ fn insertion_lease_is_retained_until_failure_shutdown_or_unwind() {
                 Some(super::PasteOutcome::PasteFailed(_))
             ));
         } else {
-            assert!(flow.restore_on_shutdown().is_ok());
+            assert!(flow.restore_without_paste().is_ok());
         }
         assert!(AxProbeLease::acquire(&busy).is_some());
     }

@@ -102,10 +102,8 @@ impl Runtime {
         cancel_timer(&self.run_loop, &mut self.updater_timer);
         cancel_timer(&self.run_loop, &mut self.error_timer);
         cancel_timer(&self.run_loop, &mut self.insertion.timer);
-        if let Some(mut flow) = self.insertion.pending.take() {
-            if flow.restore_on_shutdown().is_err() {
-                tracing::warn!(error_category = "pasteboard_restore_on_shutdown");
-            }
+        if self.insertion.restore_pending().is_err() {
+            tracing::warn!(error_category = "pasteboard_restore_on_shutdown");
         }
         self.recognition.cancel_watchdog(&self.run_loop);
         self.recognition.task.stop();
