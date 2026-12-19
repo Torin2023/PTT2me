@@ -1,6 +1,17 @@
 //! Microphone prompts, permission polling and deferred event-tap transitions.
 use super::*;
 
+#[derive(Default)]
+pub(super) struct PermissionRuntime {
+    pub(super) retry: PermissionRetry,
+    pub(super) setup_started: bool,
+    pub(super) timer: Option<ScheduledTimer>,
+    pub(super) applied: PermissionSnapshot,
+    pub(super) microphone: MicrophonePermissionRuntime,
+    pub(super) tap_needs_retry: bool,
+    pub(super) deferred_tap_state: DeferredTapState,
+}
+
 pub(super) struct MicrophonePermissionRuntime {
     flow: MicrophonePermissionFlow,
     completion_sender: Sender<()>,
@@ -109,17 +120,17 @@ impl DeferredTapState {
 
 impl Runtime {
     pub(super) fn start_permission_setup(&mut self) {
-        self.permission_setup_started = true;
-        self.permission_retry.restart();
+        self.permissions.setup_started = true;
+        self.permissions.retry.restart();
         self.poll_permissions();
     }
 
     pub(super) fn drain_microphone_permission_completions(&mut self) -> bool {
         let mut boundary = SystemMicrophonePermissionBoundary {
             notifier: self.notifier.clone(),
-            completion_sender: self.microphone_permissions.completion_sender(),
+            completion_sender: self.permissions.microphone.completion_sender(),
         };
-        let should_repoll = self.microphone_permissions.drain_completions(
+        let should_repoll = self.permissions.microphone.drain_completions(
             SystemPermissionProbe::microphone_authorization,
             &mut boundary,
         );
@@ -130,17 +141,17 @@ impl Runtime {
     }
 
     pub(super) fn refresh_permissions_from_interaction(&mut self) {
-        self.permission_retry.restart();
+        self.permissions.retry.restart();
         self.poll_permissions();
     }
 
     pub(super) fn poll_permissions(&mut self) {
-        if !self.permission_setup_started || self.asr_shutdown.started.is_some() {
+        if !self.permissions.setup_started || self.asr_shutdown.started.is_some() {
             return;
         }
-        cancel_timer(&self.run_loop, &mut self.permission_timer);
+        cancel_timer(&self.run_loop, &mut self.permissions.timer);
         let permissions = SystemPermissionProbe::check();
-        if let Some(identity) = self.permission_build_identity.as_ref() {
+        if let Some(identity) = self.startup.permission_build_identity.as_ref() {
             let mut marker_store = SystemPermissionMigrationStore::standard();
             if persist_setup_completion_if_granted(identity, permissions, &mut marker_store)
                 .is_err()
@@ -151,22 +162,23 @@ impl Runtime {
         if permissions.microphone {
             let mut boundary = SystemMicrophonePermissionBoundary {
                 notifier: self.notifier.clone(),
-                completion_sender: self.microphone_permissions.completion_sender(),
+                completion_sender: self.permissions.microphone.completion_sender(),
             };
-            self.microphone_permissions
+            self.permissions
+                .microphone
                 .permission_needed(MicrophoneAuthorization::Authorized, &mut boundary);
         }
         let may_change_idle_state = !matches!(
             self.controller.status(),
             AppStatus::Recording | AppStatus::Recognizing
         );
-        if permissions != self.applied_permissions && may_change_idle_state {
-            self.applied_permissions = permissions;
+        if permissions != self.permissions.applied && may_change_idle_state {
+            self.permissions.applied = permissions;
             self.dispatch(AppEvent::PermissionsChanged(permissions));
         }
 
         if !permissions.input_monitoring {
-            self.tap_needs_retry = false;
+            self.permissions.tap_needs_retry = false;
             reset_hotkey_before_drop_notified(
                 &self.hotkey_control,
                 &self.hotkey_sender,
@@ -177,7 +189,7 @@ impl Runtime {
             return;
         }
 
-        if self.tap_needs_retry {
+        if self.permissions.tap_needs_retry {
             reset_hotkey_before_drop_notified(
                 &self.hotkey_control,
                 &self.hotkey_sender,
@@ -193,11 +205,11 @@ impl Runtime {
             ) {
                 Ok(listener) => {
                     self.hotkey = Some(listener);
-                    self.tap_needs_retry = false;
+                    self.permissions.tap_needs_retry = false;
                     self.observe_tap_state(TapState::Restored);
                 }
                 Err(_) => {
-                    self.tap_needs_retry = true;
+                    self.permissions.tap_needs_retry = true;
                     self.observe_tap_state(TapState::Lost);
                 }
             }
@@ -207,10 +219,11 @@ impl Runtime {
 
     fn schedule_permission_retry(&mut self, permissions: PermissionSnapshot) {
         if let Some(delay) = self
-            .permission_retry
-            .next(permissions != PermissionSnapshot::all() || self.tap_needs_retry)
+            .permissions
+            .retry
+            .next(permissions != PermissionSnapshot::all() || self.permissions.tap_needs_retry)
         {
-            self.permission_timer = Some(ScheduledTimer::new(
+            self.permissions.timer = Some(ScheduledTimer::new(
                 &self.run_loop,
                 self.timer_events.clone(),
                 self.notifier.clone(),
@@ -222,6 +235,7 @@ impl Runtime {
 
     pub(super) fn observe_tap_state(&mut self, state: TapState) {
         if let Some(event) = self
+            .permissions
             .deferred_tap_state
             .observe(self.controller.status(), state)
         {
@@ -231,6 +245,7 @@ impl Runtime {
 
     pub(super) fn flush_deferred_tap_state(&mut self) {
         if let Some(event) = self
+            .permissions
             .deferred_tap_state
             .take_when_idle(self.controller.status())
         {

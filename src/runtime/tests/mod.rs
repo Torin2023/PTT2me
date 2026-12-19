@@ -1403,11 +1403,11 @@ fn asr_disconnect_before_command_cancels_paste_and_invalidates_queued_timer() {
     controller.handle(AppEvent::AsrRecoveryStarted);
     controller.handle(AppEvent::ModelLoaded(Ok(())));
     lane.discard_unless_current(&capture, controller.status(), &run_loop);
-    if token.active.get() {
+    if let Some(kind) = token.active_kind() {
         lane.pending
             .as_mut()
             .unwrap()
-            .handle_timer(token.kind, &mut timers);
+            .handle_timer(kind, &mut timers);
     }
     assert_eq!(*events.borrow(), ["restore"]);
     assert!(!token.active.get());

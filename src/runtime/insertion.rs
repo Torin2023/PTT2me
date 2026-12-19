@@ -102,6 +102,23 @@ impl<I: PasteInsertion> InsertionRuntime<I> {
         }
     }
 
+    fn admit<G>(&mut self, now: Instant, acquire: impl FnOnce() -> Option<G>) -> ProbeAdmission<G> {
+        let admission = self.queue.take_with_probe(
+            self.pending.is_some(),
+            self.preparation_deadline,
+            now,
+            acquire,
+        );
+        if matches!(admission, ProbeAdmission::Ready(..)) {
+            self.preparation_deadline = None;
+        }
+        admission
+    }
+
+    fn take_due(&mut self, kind: TimerKind) -> Option<PasteFlow<I>> {
+        self.pending.take_if(|flow| flow.expects_timer(kind))
+    }
+
     pub(super) fn discard_unless_current(
         &mut self,
         capture: &DictationCapture,
@@ -132,11 +149,61 @@ impl<I: PasteInsertion> InsertionRuntime<I> {
 }
 
 impl Runtime {
+    pub(super) fn handle_paste_outcome(&mut self, generation: u64, outcome: PasteOutcome) {
+        match &outcome {
+            PasteOutcome::Delivered => {
+                tracing::debug!(
+                    method = "clipboard",
+                    lifecycle = "text_inserted",
+                    generation
+                );
+                // Consume the busy prefix before Ready. Never replay a press
+                // made before Command-V, even when a source pass was delayed.
+            }
+            PasteOutcome::PasteFailed(error) | PasteOutcome::Restored(Err(error)) => {
+                tracing::warn!(
+                    error_category = "dictation_clipboard",
+                    generation,
+                    stage = if matches!(outcome, PasteOutcome::PasteFailed(_)) {
+                        "paste"
+                    } else {
+                        "restore"
+                    }
+                );
+                log_text_insertion_error(*error);
+            }
+            PasteOutcome::Restored(Ok(())) => {}
+        }
+        let Some(outcome) = self.preflight.defer_restore(generation, outcome) else {
+            return;
+        };
+        if matches!(
+            outcome,
+            PasteOutcome::Delivered | PasteOutcome::PasteFailed(_)
+        ) {
+            let marker = self.preflight.marker();
+            if self
+                .notifier
+                .send(&self.hotkey_sender, HotkeySignal::Boundary(marker))
+            {
+                self.preflight.await_paste(marker, generation, outcome);
+                return;
+            }
+            // A broken local hotkey channel cannot establish a safe prefix.
+            // Fail closed, without leaving clipboard/shutdown ownership parked.
+            self.begin_shutdown();
+            return;
+        }
+        if let Some(event) = outcome.foreground_event(generation, &self.dictation_capture) {
+            self.dispatch(event);
+        }
+    }
+
     pub(super) fn enqueue_insertion(&mut self, text: String) {
         let queued = QueuedInsertion {
             generation: self.dictation_capture.generation(),
             text,
-            append_space: self.output_preferences.current().append_space,
+            append_space: self.settings.output.current().append_space,
         };
         if !self.insertion.queue.park(queued) {
             tracing::error!(error_category = "insertion_queue_occupied");
@@ -169,9 +236,7 @@ impl Runtime {
             return;
         }
         let now = Instant::now();
-        let (queued, probe_lease) = match self.insertion.queue.take_with_probe(
-            self.insertion.pending.is_some(),
-            self.insertion.preparation_deadline,
+        let (queued, probe_lease) = match self.insertion.admit(
             now,
             crate::accessibility_preparation::try_acquire_insertion_probe,
         ) {
@@ -205,7 +270,6 @@ impl Runtime {
             }
             ProbeAdmission::Ready(queued, lease) => (queued, lease),
         };
-        self.insertion.preparation_deadline = None;
         let started = Instant::now();
         let insertion = text_inserter::begin(&queued.text, queued.append_space);
         performance_diagnostics::log(
@@ -219,7 +283,7 @@ impl Runtime {
                 let flow = PasteFlow::begin(
                     queued.generation,
                     insertion,
-                    self.output_preferences.current().restore_delay,
+                    self.settings.output.current().restore_delay,
                     self,
                 );
                 self.insertion.pending = Some(flow);
@@ -233,11 +297,7 @@ impl Runtime {
     }
 
     pub(super) fn advance_pending_paste(&mut self, kind: TimerKind) {
-        let Some(flow) = self
-            .insertion
-            .pending
-            .take_if(|flow| flow.expects_timer(kind))
-        else {
+        let Some(flow) = self.insertion.take_due(kind) else {
             return;
         };
         cancel_timer(&self.run_loop, &mut self.insertion.timer);
@@ -269,3 +329,7 @@ pub(super) fn log_text_insertion_error(error: InsertError) {
         error = %error,
     );
 }
+
+#[cfg(test)]
+#[path = "insertion_tests.rs"]
+mod tests;

@@ -1,3 +1,15 @@
+mod preflight;
+mod smoke;
+mod timers;
+
+use preflight::HotkeyPreflight;
+#[cfg(test)]
+use smoke::wait_for_smoke_child;
+pub use smoke::{bundled_model_paths, smoke_bundled_model, smoke_bundled_model_child};
+use timers::{cancel_timer, ScheduledTimer, TimerContext, TimerKind};
+#[cfg(test)]
+use timers::{milliseconds_to_seconds, timer_fired};
+
 mod shutdown;
 
 pub use shutdown::finish_after_run;
@@ -9,21 +21,21 @@ mod preferences;
 
 #[cfg(test)]
 use preferences::apply_output_menu_command;
-use preferences::{AssignmentTracker, RuntimePreferences};
+use preferences::{AssignmentTracker, PreferenceState, RuntimePreferences};
 
 mod permissions;
 mod startup;
 
-use permissions::{
-    DeferredTapState, MicrophonePermissionRuntime, SystemMicrophonePermissionBoundary, TapState,
-};
+#[cfg(test)]
+use permissions::{DeferredTapState, MicrophonePermissionRuntime};
+use permissions::{PermissionRuntime, SystemMicrophonePermissionBoundary, TapState};
 #[cfg(test)]
 use startup::{
     model_preparation_plan, spawn_model_preparation_notified, spawn_model_preparation_worker_with,
     spawn_permission_migration_notified, spawn_permission_migration_worker_with,
-    ModelPreparationPlan,
+    ModelPreparationPlan, PermissionMigrationTask,
 };
-use startup::{spawn_model_preparation_worker, ModelPreparationTask, PermissionMigrationTask};
+use startup::{spawn_model_preparation_worker, ModelPreparationTask, StartupRuntime};
 
 mod insertion;
 use insertion::*;
@@ -47,22 +59,14 @@ use scheduling::{EVENTS_PER_LANE, EVENTS_PER_PASS, EVENT_BUDGET, PERMISSION_POLL
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::ffi::c_void;
 use std::marker::PhantomPinned;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
 use std::pin::Pin;
-use std::process::{Child, Command};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use core_foundation::base::TCFType;
-use core_foundation::date::CFDate;
-use core_foundation::runloop::{
-    kCFRunLoopCommonModes, CFRunLoop, CFRunLoopTimer, CFRunLoopTimerContext, CFRunLoopTimerRef,
-};
+use core_foundation::runloop::CFRunLoop;
 use objc2_app_kit::NSApplication;
 use objc2_foundation::MainThreadMarker;
 
@@ -106,26 +110,8 @@ use crate::updater_runtime::{
     UpdaterLaunchConfig, UpdaterRuntimeEffect,
 };
 
-const SMOKE_MODEL_TIMEOUT: Duration = Duration::from_secs(180);
-const SMOKE_CHILD_POLL_INTERVAL: Duration = Duration::from_millis(10);
-const SMOKE_TIMEOUT_EXIT_CODE: i32 = 124;
-
 const fn is_dictation_in_flight(status: &AppStatus) -> bool {
     matches!(status, AppStatus::Recording | AppStatus::Recognizing)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TimerKind {
-    AsrWatchdog,
-    AutomaticUpdateCheck,
-    PollPermissions,
-    FinishCapture,
-    CaptureLimit,
-    RetryInsertion,
-    PasteCommand(u64),
-    ConfirmPaste(u64),
-    RestorePasteboard(u64),
-    ResetError,
 }
 
 fn capture_start_allowed(
@@ -136,165 +122,11 @@ fn capture_start_allowed(
     *status == AppStatus::Ready && paste_state != Some(PasteFlowState::AwaitingPaste) && !queued
 }
 
-struct TimerContext {
-    kind: TimerKind,
-    active: Cell<bool>,
-    fired: Cell<bool>,
-    queue: Rc<RefCell<VecDeque<Rc<TimerContext>>>>,
-    notifier: EventNotifier,
-}
-struct ScheduledTimer {
-    timer: CFRunLoopTimer,
-    context: Rc<TimerContext>,
-}
-impl ScheduledTimer {
-    fn new(
-        run_loop: &CFRunLoop,
-        queue: Rc<RefCell<VecDeque<Rc<TimerContext>>>>,
-        notifier: EventNotifier,
-        kind: TimerKind,
-        delay_ms: u64,
-    ) -> Self {
-        let context = Rc::new(TimerContext {
-            kind,
-            active: Cell::new(true),
-            fired: Cell::new(false),
-            queue,
-            notifier,
-        });
-        let mut cf_context = CFRunLoopTimerContext {
-            version: 0,
-            info: Rc::as_ptr(&context).cast_mut().cast(),
-            retain: Some(retain_timer_context),
-            release: Some(release_timer_context),
-            copyDescription: None,
-        };
-        let timer = CFRunLoopTimer::new(
-            CFDate::now().abs_time() + milliseconds_to_seconds(delay_ms),
-            0.0,
-            0,
-            0,
-            timer_fired,
-            &mut cf_context,
-        );
-        run_loop.add_timer(&timer, unsafe { kCFRunLoopCommonModes });
-        Self { timer, context }
-    }
-    fn remove(self, run_loop: &CFRunLoop) {
-        self.context.active.set(false);
-        unsafe {
-            core_foundation::runloop::CFRunLoopTimerInvalidate(self.timer.as_concrete_TypeRef())
-        };
-        run_loop.remove_timer(&self.timer, unsafe { kCFRunLoopCommonModes });
-    }
-}
-impl Drop for ScheduledTimer {
-    fn drop(&mut self) {
-        self.context.active.set(false);
-        unsafe {
-            core_foundation::runloop::CFRunLoopTimerInvalidate(self.timer.as_concrete_TypeRef())
-        };
-    }
-}
-extern "C" fn retain_timer_context(info: *const c_void) -> *const c_void {
-    unsafe { Rc::increment_strong_count(info.cast::<TimerContext>()) };
-    info
-}
-extern "C" fn release_timer_context(info: *const c_void) {
-    unsafe { drop(Rc::from_raw(info.cast::<TimerContext>())) };
-}
-const fn milliseconds_to_seconds(milliseconds: u64) -> f64 {
-    milliseconds as f64 / 1_000.0
-}
-extern "C" fn timer_fired(_timer: CFRunLoopTimerRef, raw_context: *mut c_void) {
-    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
-        let ptr = raw_context.cast::<TimerContext>();
-        Rc::increment_strong_count(ptr);
-        let context = Rc::from_raw(ptr);
-        // Timer callbacks never borrow Runtime, including during initialization
-        // and nested AppKit loops. Each token fires once and is invalidated on
-        // cancellation; a deferred old generation cannot cancel a newer timer.
-        if context.active.get() && !context.fired.replace(true) {
-            context.queue.borrow_mut().push_back(context.clone());
-            context.notifier.notify();
-        }
-    }));
-    if result.is_err() {
-        tracing::error!(error_category = "timer_callback_panic");
-    }
-}
-
-// A fast restore can finish before the hotkey marker reaches the front.
-// Keep both events on the same marker so cancellation consumes both.
-struct PendingDelivery {
-    marker: u64,
-    generation: u64,
-    outcome: PasteOutcome,
-    restored: Option<PasteOutcome>,
-}
-
-impl PendingDelivery {
-    fn outcomes(self) -> impl Iterator<Item = PasteOutcome> {
-        std::iter::once(self.outcome).chain(self.restored)
-    }
-}
-
-// FIFO fences bound the prefix without copying it or allowing later arrivals
-// to prolong it. At most one clipboard completion and one open preflight exist.
-#[derive(Default)]
-struct HotkeyPreflight {
-    next: u64,
-    paste: Option<PendingDelivery>,
-    open: Option<(u64, UpdaterState)>,
-    assignment: Option<(u64, HotkeySignal)>,
-}
-impl HotkeyPreflight {
-    fn await_paste(&mut self, marker: u64, generation: u64, outcome: PasteOutcome) {
-        debug_assert!(self.paste.is_none());
-        self.paste = Some(PendingDelivery {
-            marker,
-            generation,
-            outcome,
-            restored: None,
-        });
-    }
-
-    fn defer_restore(&mut self, generation: u64, outcome: PasteOutcome) -> Option<PasteOutcome> {
-        if matches!(outcome, PasteOutcome::Restored(_)) {
-            if let Some(pending) = self.paste.as_mut().filter(|p| p.generation == generation) {
-                pending.restored = Some(outcome);
-                return None;
-            }
-        }
-        Some(outcome)
-    }
-
-    fn take_paste(&mut self, marker: u64) -> Option<PendingDelivery> {
-        self.paste.take_if(|pending| pending.marker == marker)
-    }
-
-    fn take_open(&mut self, marker: u64) -> Option<UpdaterState> {
-        if self.open.as_ref().is_none_or(|(id, _)| *id != marker) {
-            return None;
-        }
-        self.open.take().map(|(_, state)| state)
-    }
-    fn marker(&mut self) -> u64 {
-        self.next = self
-            .next
-            .checked_add(1)
-            .expect("hotkey boundary identity exhausted");
-        self.next
-    }
-}
-
 /// Main-thread owner of the reducer and every macOS UI/input component.
 pub struct Runtime {
     controller: AppController,
     menu: MenuBar,
-    preferences: RuntimePreferences<SystemPreferenceStore>,
-    output_preferences: OutputPreferenceController<SystemOutputPreferenceStore>,
-    asr_preferences: AsrPreferenceController<SystemAsrPreferenceStore>,
+    settings: PreferenceState,
     menu_commands: Receiver<MenuCommand>,
     menu_sender: Sender<MenuCommand>,
     hotkey_control: HotkeyControl,
@@ -308,10 +140,7 @@ pub struct Runtime {
     recognition: RecognitionRuntime,
     asr_recovery: AsrRecovery,
     asr_shutdown: AsrShutdown,
-    model_preparation: Option<ModelPreparationTask>,
-    permission_migration: Option<PermissionMigrationTask>,
-    prepared_model_paths: Option<ModelPaths>,
-    permission_build_identity: Option<BuildIdentity>,
+    startup: StartupRuntime,
     updater: Option<SystemUpdaterLane>,
     orderly_quit: OrderlyQuitGate,
     run_loop: CFRunLoop,
@@ -320,16 +149,10 @@ pub struct Runtime {
     timer_events: Rc<RefCell<VecDeque<Rc<TimerContext>>>>,
     next_lane: usize,
     preflight: HotkeyPreflight,
-    permission_retry: PermissionRetry,
-    permission_setup_started: bool,
+    permissions: PermissionRuntime,
     updater_timer: Option<ScheduledTimer>,
-    permission_timer: Option<ScheduledTimer>,
     error_timer: Option<ScheduledTimer>,
     insertion: InsertionRuntime,
-    applied_permissions: PermissionSnapshot,
-    microphone_permissions: MicrophonePermissionRuntime,
-    tap_needs_retry: bool,
-    deferred_tap_state: DeferredTapState,
     _pin: PhantomPinned,
 }
 
@@ -387,9 +210,11 @@ impl Runtime {
                 menu_readiness.clone(),
                 notifier.clone(),
             ),
-            preferences: RuntimePreferences::new(preferences, preference_repository),
-            output_preferences,
-            asr_preferences,
+            settings: PreferenceState {
+                input: RuntimePreferences::new(preferences, preference_repository),
+                output: output_preferences,
+                asr: asr_preferences,
+            },
             menu_commands,
             menu_sender,
             hotkey_control,
@@ -403,10 +228,12 @@ impl Runtime {
             recognition: RecognitionRuntime::new(asr),
             asr_recovery: AsrRecovery::default(),
             asr_shutdown: AsrShutdown::default(),
-            model_preparation: Some(model_preparation),
-            permission_migration: None,
-            prepared_model_paths: None,
-            permission_build_identity: None,
+            startup: StartupRuntime {
+                model_preparation: Some(model_preparation),
+                permission_migration: None,
+                prepared_model_paths: None,
+                permission_build_identity: None,
+            },
             updater,
             orderly_quit: OrderlyQuitGate::default(),
             run_loop: CFRunLoop::get_main(),
@@ -415,16 +242,10 @@ impl Runtime {
             timer_events: Rc::default(),
             next_lane: 0,
             preflight: HotkeyPreflight::default(),
-            permission_retry: PermissionRetry::default(),
-            permission_setup_started: false,
+            permissions: PermissionRuntime::default(),
             updater_timer: None,
-            permission_timer: None,
             error_timer: None,
             insertion: InsertionRuntime::new(),
-            applied_permissions: PermissionSnapshot::default(),
-            microphone_permissions: MicrophonePermissionRuntime::default(),
-            tap_needs_retry: false,
-            deferred_tap_state: DeferredTapState::default(),
             _pin: PhantomPinned,
         });
 
@@ -436,10 +257,10 @@ impl Runtime {
         let pointer = runtime_ref as *mut Runtime;
         runtime_ref
             .menu
-            .render_asr_profile(runtime_ref.asr_preferences.snapshot());
+            .render_asr_profile(runtime_ref.settings.asr.snapshot());
         runtime_ref
             .menu
-            .render_clipboard_restore_delay(runtime_ref.output_preferences.current().restore_delay);
+            .render_clipboard_restore_delay(runtime_ref.settings.output.current().restore_delay);
         runtime_ref.initialize_updater();
         tracing::info!(
             lifecycle = "started",
@@ -470,7 +291,7 @@ impl Runtime {
             }
             TimerKind::AutomaticUpdateCheck => self.handle_automatic_update_timer(),
             TimerKind::PollPermissions => {
-                cancel_timer(&self.run_loop, &mut self.permission_timer);
+                cancel_timer(&self.run_loop, &mut self.permissions.timer);
                 self.poll_permissions();
             }
             TimerKind::FinishCapture => self.finish_capture(),
@@ -548,8 +369,8 @@ impl Runtime {
         if lane == 0 {
             let event = self.timer_events.borrow_mut().pop_front();
             if let Some(event) = event {
-                if event.active.get() {
-                    self.handle_timer(event.kind);
+                if let Some(kind) = event.active_kind() {
+                    self.handle_timer(kind);
                 }
                 return true;
             }
@@ -736,12 +557,12 @@ impl Runtime {
                 self.dispatch(AppEvent::TriggerCancelled);
             }
             HotkeySignal::TapLost => {
-                self.tap_needs_retry = true;
+                self.permissions.tap_needs_retry = true;
                 self.observe_tap_state(TapState::Lost);
                 self.refresh_permissions_from_interaction();
             }
             HotkeySignal::TapRestored => {
-                self.tap_needs_retry = false;
+                self.permissions.tap_needs_retry = false;
                 self.observe_tap_state(TapState::Restored);
                 self.refresh_permissions_from_interaction();
             }
@@ -750,7 +571,7 @@ impl Runtime {
                     self.assignment
                         .accept_selection(trigger, epoch, self.controller.status())
                 {
-                    self.preferences.select_trigger(trigger);
+                    self.settings.input.select_trigger(trigger);
                     self.publish_preferences();
                     self.menu.render(self.controller.status());
                 }
@@ -828,9 +649,10 @@ impl Runtime {
                     let authorization = SystemPermissionProbe::microphone_authorization();
                     let mut boundary = SystemMicrophonePermissionBoundary {
                         notifier: self.notifier.clone(),
-                        completion_sender: self.microphone_permissions.completion_sender(),
+                        completion_sender: self.permissions.microphone.completion_sender(),
                     };
-                    self.microphone_permissions
+                    self.permissions
+                        .microphone
                         .permission_needed(authorization, &mut boundary);
                 } else if !os_permissions::open_settings(permission) {
                     tracing::warn!(error_category = "open_permission_settings");
@@ -856,56 +678,6 @@ impl Runtime {
             TimerKind::ResetError,
             delay_ms,
         ));
-    }
-
-    fn handle_paste_outcome(&mut self, generation: u64, outcome: PasteOutcome) {
-        match &outcome {
-            PasteOutcome::Delivered => {
-                tracing::debug!(
-                    method = "clipboard",
-                    lifecycle = "text_inserted",
-                    generation
-                );
-                // Consume the busy prefix before Ready. Never replay a press
-                // made before Command-V, even when a source pass was delayed.
-            }
-            PasteOutcome::PasteFailed(error) | PasteOutcome::Restored(Err(error)) => {
-                tracing::warn!(
-                    error_category = "dictation_clipboard",
-                    generation,
-                    stage = if matches!(outcome, PasteOutcome::PasteFailed(_)) {
-                        "paste"
-                    } else {
-                        "restore"
-                    }
-                );
-                log_text_insertion_error(*error);
-            }
-            PasteOutcome::Restored(Ok(())) => {}
-        }
-        let Some(outcome) = self.preflight.defer_restore(generation, outcome) else {
-            return;
-        };
-        if matches!(
-            outcome,
-            PasteOutcome::Delivered | PasteOutcome::PasteFailed(_)
-        ) {
-            let marker = self.preflight.marker();
-            if self
-                .notifier
-                .send(&self.hotkey_sender, HotkeySignal::Boundary(marker))
-            {
-                self.preflight.await_paste(marker, generation, outcome);
-                return;
-            }
-            // A broken local hotkey channel cannot establish a safe prefix.
-            // Fail closed, without leaving clipboard/shutdown ownership parked.
-            self.begin_shutdown();
-            return;
-        }
-        if let Some(event) = outcome.foreground_event(generation, &self.dictation_capture) {
-            self.dispatch(event);
-        }
     }
 
     fn complete_hotkey_preflight(&mut self, marker: u64) {
@@ -955,7 +727,7 @@ impl Drop for Runtime {
         self.capture.audio_preparation.stop();
         self.recognition.cancel_watchdog(&self.run_loop);
         cancel_timer(&self.run_loop, &mut self.updater_timer);
-        cancel_timer(&self.run_loop, &mut self.permission_timer);
+        cancel_timer(&self.run_loop, &mut self.permissions.timer);
         cancel_timer(&self.run_loop, &mut self.capture.finish_timer);
         cancel_timer(&self.run_loop, &mut self.capture.capture_limit_timer);
         cancel_timer(&self.run_loop, &mut self.insertion.timer);
@@ -967,16 +739,10 @@ impl Drop for Runtime {
         self.capture.recorder.abort();
         self.hotkey.take();
         self.recognition.task.stop();
-        self.model_preparation.take();
-        self.permission_migration.take();
+        self.startup.model_preparation.take();
+        self.startup.permission_migration.take();
         self.updater.take();
         tracing::info!(lifecycle = "terminated");
-    }
-}
-
-fn cancel_timer(run_loop: &CFRunLoop, slot: &mut Option<ScheduledTimer>) {
-    if let Some(timer) = slot.take() {
-        timer.remove(run_loop);
     }
 }
 
@@ -994,81 +760,6 @@ const fn status_name(status: &AppStatus) -> &'static str {
         AppStatus::Recording => "recording",
         AppStatus::Recognizing => "recognizing",
         AppStatus::Error { .. } => "error",
-    }
-}
-
-pub fn bundled_model_paths() -> Result<ModelPaths, String> {
-    let executable =
-        std::env::current_exe().map_err(|_| "current executable unavailable".to_owned())?;
-    bundled_model_paths_from_executable(executable)
-}
-
-fn bundled_model_paths_from_executable(executable: PathBuf) -> Result<ModelPaths, String> {
-    let resources = resources_dir_from_executable(&executable)?;
-    let bundled = bundled_model_directory(&resources);
-    let manifest = embedded_model_manifest().map_err(|error| error.to_string())?;
-    verify_model_directory(&bundled, &manifest)
-        .map(VerifiedModel::into_paths)
-        .map_err(|error| error.to_string())
-}
-
-/// Starts a bounded child process that initializes the embedded model.
-pub fn smoke_bundled_model() -> i32 {
-    let Ok(executable) = std::env::current_exe() else {
-        tracing::error!(error_category = "current_executable");
-        return 1;
-    };
-    let Ok(mut child) = Command::new(executable).arg("--smoke-model-child").spawn() else {
-        tracing::error!(error_category = "model_smoke_spawn");
-        return 1;
-    };
-    wait_for_smoke_child(&mut child, SMOKE_MODEL_TIMEOUT)
-}
-
-/// Initializes the embedded model inside the watchdog child process.
-pub fn smoke_bundled_model_child() -> i32 {
-    let Ok(paths) = bundled_model_paths() else {
-        tracing::error!(error_category = "model_resources");
-        return 1;
-    };
-
-    let (commands, command_receiver) = mpsc::channel();
-    let (event_sender, events) = mpsc::channel();
-    let worker = spawn_asr_worker(command_receiver, event_sender);
-    let load_sent = commands.send(AsrCommand::Load(paths)).is_ok();
-    let loaded = load_sent && matches!(events.recv(), Ok(AsrEvent::Loaded(Ok(()))));
-    let _ = commands.send(AsrCommand::Shutdown);
-    let joined = worker.join().is_ok();
-
-    if loaded && joined {
-        0
-    } else {
-        tracing::error!(error_category = "model_load");
-        1
-    }
-}
-
-fn wait_for_smoke_child(child: &mut Child, timeout: Duration) -> i32 {
-    let deadline = Instant::now().checked_add(timeout);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.code().unwrap_or(1),
-            Ok(None) => {}
-            Err(_) => {
-                tracing::error!(error_category = "model_smoke_wait");
-                let _ = child.kill();
-                let _ = child.wait();
-                return 1;
-            }
-        }
-
-        if deadline.is_none_or(|deadline| Instant::now() >= deadline) {
-            tracing::error!(error_category = "model_load_timeout");
-            let _ = child.kill();
-            let _ = child.wait();
-            return SMOKE_TIMEOUT_EXIT_CODE;
-        }
-        thread::sleep(SMOKE_CHILD_POLL_INTERVAL);
     }
 }
 
