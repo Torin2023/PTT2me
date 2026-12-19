@@ -2,11 +2,11 @@
 
 **[Скачать актуальную Preview-версию и прочитать инструкцию по установке](https://torin2023.github.io/PTT2me/#install)** · [Все выпуски на GitHub](https://github.com/Torin2023/PTT2me/releases)
 
-**Текущий Pre-release на GitHub: [PTT2me 2.0.4 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.4).**
+**Текущий Pre-release на GitHub: [PTT2me 3.0.0 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v3.0.0).**
 
 PTT2me is a minimal, fully local macOS menu-bar app: hold Fn/Globe, speak,
 release the key, and the recognized text is inserted at the cursor's
-current location. PTT2me 2.x uses the offline Russian–English GigaAM v4
+current location. PTT2me releases 2.x and 3.x use the offline Russian–English GigaAM v4
 RNN-T model. A Full build contains that model for an offline first launch, then keeps the verified copy
 outside the application bundle so later model-free Update builds can reuse it.
 Insertion uses Accessibility to validate the focused field and reject secure
@@ -16,8 +16,8 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 ## Requirements and workflow
 
 - Apple Silicon (`arm64`) Mac
-- macOS 15 Sequoia or newer for builds from this branch
-- [PTT2me 2.0.4 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.4) remains available for macOS 13 and 14 on Apple Silicon
+- macOS 15 Sequoia or newer for PTT2me 3.0.0 Preview
+- [Download PTT2me 2.0.4 Preview (Full)](https://github.com/Torin2023/PTT2me/releases/download/v2.0.4/PTT2me-2.0.4-full-macos-arm64.dmg) for macOS 13 or 14 on Apple Silicon
 
 For a first installation, use the Full package from the website. The signed
 update channel also offers Full when an existing installation has only the v3
