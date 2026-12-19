@@ -3,9 +3,9 @@ import SiteDesignSwitch from "./site-design-switch";
 import MenuGuide from "./menu-guide";
 
 const DOWNLOAD_URL =
-  "https://github.com/Torin2023/PTT2me/releases/download/v2.0.3/PTT2me-2.0.3-full-macos-arm64.dmg";
+  "https://github.com/Torin2023/PTT2me/releases/download/v2.0.4/PTT2me-2.0.4-full-macos-arm64.dmg";
 const REPOSITORY_URL = "https://github.com/Torin2023/PTT2me";
-const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v2.0.3`;
+const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v2.0.4`;
 const GUIDE_URL = `${REPOSITORY_URL}/blob/main/README.md`;
 
 const steps = [
@@ -57,7 +57,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <p className="eyebrow">
             <span className="eyebrow-line" aria-hidden="true" />
             Локальная диктовка для macOS
-            <span className="preview-badge">Preview 2.0.3</span>
+            <span className="preview-badge">Preview 2.0.4</span>
           </p>
           <h1>
             {light ? <>Говорите,<br /><span>а не печатайте.</span></> : <>Диктуйте вместо набора<span>.</span></>}
@@ -180,9 +180,18 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
 
       <section className="section updates-section" id="new" aria-labelledby="new-title">
         <div className="section-heading">
-          <p className="eyebrow">Версия 2.0.3</p>
-          <h2 id="new-title">Что нового</h2>
+          <p className="eyebrow">Версия 2.0.4</p>
+          <div>
+            <h2 id="new-title">Что нового</h2>
+            <p className="menu-guide-intro">
+              Исправили редкую ошибку, из-за которой после сбоя распознавания
+              в поле ввода могла попасть отменённая фраза.
+              Если вы успели скопировать что-то новое, оно по-прежнему останется в буфере обмена.
+              Модель и сочетания клавиш остались прежними.
+            </p>
+          </div>
         </div>
+        <p className="eyebrow">В меню с версии 2.0.3</p>
         <div className="update-cards">
           <article>
             <h3>Всё важное в одной строке</h3>
@@ -269,9 +278,10 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <p>
             Когда в меню PTT2me появится статус «Готово», можно диктовать.
             При дальнейшем использовании больше ничего настраивать не потребуется.
+            После обновления macOS может попросить выдать разрешения заново.
           </p>
           <a className="button" href={DOWNLOAD_URL}>
-            Скачать PTT2me 2.0.3
+            Скачать PTT2me 2.0.4
             <span aria-hidden="true">↘</span>
           </a>
         </div>
@@ -313,7 +323,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <p>Если переходите с версии 1.x, выберите полную сборку: в ней уже есть всё для диктовки.</p>
           <ol>
             <li>
-              В 2.0.3 откройте строку с версией и выберите «Проверить обновления».
+              Начиная с 2.0.3 нажмите на строку с версией и выберите «Проверить обновления».
               В предыдущих версиях этот пункт находится в основном меню.
             </li>
             <li>Если доступна новая версия, выберите «Скачать обновление…».</li>
@@ -324,7 +334,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           </ol>
           <p className="update-legacy">
             Если у вас версия 1.0.5, 1.1.0 или 1.1.1,{" "}
-            <a href="#install">скачайте полную сборку 2.0.3</a> и замените приложение
+            <a href="#install">скачайте полную сборку 2.0.4</a> и замените приложение
             в «Программах». Встроенное обновление в этих версиях не сработает.
           </p>
         </div>
@@ -336,7 +346,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           PTT2me
         </a>
         <div>
-          <a href={RELEASE_URL}>О версии 2.0.3</a>
+          <a href={RELEASE_URL}>О версии 2.0.4</a>
           <a href={GUIDE_URL}>Документация</a>
           <a href={REPOSITORY_URL}>Исходный код</a>
         </div>

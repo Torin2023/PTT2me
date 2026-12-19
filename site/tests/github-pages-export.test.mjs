@@ -134,7 +134,7 @@ test("exports a deployable static site without the server bundle", async () => {
     const html = await readFile(join(outputDirectory, "index.html"), "utf8");
     const light = await readFile(join(outputDirectory, "new", "index.html"), "utf8");
     for (const page of [html, light]) {
-      assert.match(page, /Preview 2\.0\.3/);
+      assert.match(page, /Preview 2\.0\.4/);
       assert.match(page, /\/PTT2me\/_next\/static\//);
       assert.doesNotMatch(page, /<script\b/i);
       assert.doesNotMatch(page, /rel="modulepreload"/i);
@@ -153,13 +153,14 @@ test("exports a deployable static site without the server bundle", async () => {
       assert.doesNotMatch(page, /data-vinext-streamed-icon/i);
       assert.match(page, /Справка….*Интернет не нужен/);
       assert.match(page, /Проверка обновлений в подменю версии/);
-      const expected = "https://github.com/Torin2023/PTT2me/releases/download/v2.0.3/PTT2me-2.0.3-full-macos-arm64.dmg";
+      const expected = "https://github.com/Torin2023/PTT2me/releases/download/v2.0.4/PTT2me-2.0.4-full-macos-arm64.dmg";
       assert.deepEqual([...page.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]), [expected]);
       const install = page.match(/<section[^>]*id="install"[\s\S]*?<\/section>/)?.[0] ?? "";
       assert.ok(install.includes(expected), "the only download belongs to the installation section");
       assert.ok(install.indexOf("macOS заблокирует первую попытку запуска.") >= 0);
       assert.ok(install.indexOf("При дальнейшем использовании больше ничего настраивать не потребуется.") < install.indexOf(expected));
       assert.match(install, /При дальнейшем использовании больше ничего настраивать не потребуется\./);
+      assert.match(install, /После обновления macOS может попросить выдать разрешения заново\./);
       const copy = page.match(/<div class="hero-copy">([\s\S]*?)<div class="hero-actions">/)?.[1] ?? "";
       const privacy = copy.match(/<p class="hero-privacy">([\s\S]*?)<\/p>/)?.[1] ?? "";
       assert.match(privacy, /<strong>Диктовка работает без интернета после установки\.<\/strong>/);
