@@ -212,7 +212,7 @@ create_update_bundle_fixture \
     "$NEWER_BUNDLE" \
     "$ARM64_FIXTURE/PTT2me" \
     "$NEWER_FIXTURE/libsherpa-onnx-c-api.dylib" \
-    "$ARM64_FIXTURE/libonnxruntime.1.17.1.dylib"
+    "$ARM64_FIXTURE/libonnxruntime.dylib"
 expect_failure_containing "deployment target 15.1 must be at-most macOS 15.0" \
     "$REPO_ROOT/scripts/check-bundle.sh" \
     --variant update \
