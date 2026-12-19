@@ -21,7 +21,7 @@ jobs:
   preflight:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/runtime-qa
     steps:
@@ -86,3 +86,11 @@ jobs:
           (generated / "pair-01-04.json").write_bytes(pair)
           PY
           bash scripts/test-runtime-gui.sh --run
+          # Check the actual release-mode executable, metadata, native libraries,
+          # and model smoke test without creating or publishing any DMG.
+          unset CARGO_TARGET_DIR
+          manifest="$PWD/models/manifests/gigaam-v4-rnnt-v1.json"
+          bash scripts/build-app.sh --variant full --model-manifest "$manifest" \
+            --model-source "$PTT2ME_RUNTIME_FIXTURE_MODEL" --output "$scratch/PTT2me-Full.app"
+          bash scripts/build-app.sh --variant update --model-manifest "$manifest" \
+            --output "$scratch/PTT2me-Update.app"
