@@ -18,7 +18,7 @@ use inserter::InsertError;
 use text_inserter::PendingTextInsertion;
 
 fn status(action: impl FnOnce() -> Result<(), InsertError>) -> i32 {
-    if objc2_foundation::MainThreadMarker::new().is_none() {
+    if objc2::MainThreadMarker::new().is_none() {
         return 3;
     }
     match catch_unwind(AssertUnwindSafe(action)) {

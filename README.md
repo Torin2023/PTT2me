@@ -16,7 +16,8 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 ## Requirements and workflow
 
 - Apple Silicon (`arm64`) Mac
-- macOS 13 Ventura or newer
+- macOS 15 Sequoia or newer for builds from this branch
+- [PTT2me 2.0.4 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v2.0.4) remains available for macOS 13 and 14 on Apple Silicon
 
 For a first installation, use the Full package from the website. The signed
 update channel also offers Full when an existing installation has only the v3
@@ -47,6 +48,12 @@ database and audits `Cargo.lock` while setup internet is available; later
 checks use that snapshot with `cargo audit --no-fetch --deny warnings`. The
 environment needs no repository or application secrets. Agent internet access
 can remain disabled after setup.
+
+On Apple Silicon the setup also prepares the
+checksum-pinned Sherpa/ONNX native libraries under `target/native/`. If you
+clear `target/`, run `bash scripts/prepare-sherpa-runtime.sh` before the
+next Cargo build or test. A plain Cargo build does not fetch an unverified
+native archive.
 
 PTT2me intentionally does not use GitHub Codespaces. Codex Cloud is a Linux
 editing environment, while PTT2me is a macOS-only application. The development

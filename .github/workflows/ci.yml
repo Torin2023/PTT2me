@@ -60,6 +60,15 @@ jobs:
           bash tests/release_ci_contracts.sh
           bash tests/release_documentation.sh
 
+      - name: Assert the supported macOS 15 Apple Silicon test host
+        if: needs.scope.outputs.rust == 'true'
+        run: |
+          test "$(uname -m)" = arm64
+          case "$(sw_vers -productVersion)" in
+            15|15.*) sw_vers ;;
+            *) echo "The macOS 15 validation host is required" >&2; exit 1 ;;
+          esac
+
       - name: Find reusable full validation
         if: needs.scope.outputs.rust == 'true'
         id: validation

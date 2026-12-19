@@ -7,11 +7,14 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use objc2::rc::Retained;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSThread, NSURL};
+use ureq::http::{header::CONTENT_LENGTH, Response};
+use ureq::tls::{RootCerts, TlsConfig};
+use ureq::{Body, ResponseExt};
 
 use crate::constants::{
     MAX_UPDATE_ARTIFACT_BYTES, MAX_UPDATE_MANIFEST_BYTES, UPDATE_CONNECT_TIMEOUT_SECONDS,
@@ -1544,42 +1547,77 @@ impl Default for HttpsUpdateFetch {
 impl HttpsUpdateFetch {
     pub fn new() -> Self {
         Self {
-            agent: Self::agent_builder().build(),
+            agent: Self::configured_agent(
+                RootCerts::WebPki,
+                Duration::from_secs(UPDATE_READ_TIMEOUT_SECONDS),
+                Duration::from_secs(UPDATE_OVERALL_TIMEOUT_SECONDS),
+                true,
+            ),
         }
     }
 
-    fn agent_builder() -> ureq::AgentBuilder {
-        ureq::AgentBuilder::new()
+    fn configured_agent(
+        roots: RootCerts,
+        read_timeout: Duration,
+        overall_timeout: Duration,
+        allow_environment_proxy: bool,
+    ) -> ureq::Agent {
+        let connect = Duration::from_secs(UPDATE_CONNECT_TIMEOUT_SECONDS);
+        let tls = TlsConfig::builder()
+            .root_certs(roots)
+            .unversioned_rustls_crypto_provider(
+                rustls::crypto::aws_lc_rs::default_provider().into(),
+            )
+            .build();
+        let mut config = ureq::Agent::config_builder()
+            .tls_config(tls)
             .https_only(true)
-            .timeout_connect(Duration::from_secs(UPDATE_CONNECT_TIMEOUT_SECONDS))
-            .timeout_read(Duration::from_secs(UPDATE_READ_TIMEOUT_SECONDS))
-            .redirects(UPDATE_MAX_REDIRECTS)
+            .timeout_resolve(Some(connect))
+            .timeout_connect(Some(connect))
+            .timeout_per_read(Some(read_timeout))
+            .timeout_global(Some(overall_timeout))
+            .max_redirects(UPDATE_MAX_REDIRECTS);
+        if !allow_environment_proxy {
+            config = config.proxy(None);
+        }
+        config.build().into()
     }
 
-    fn response(&self, url: &str) -> Result<(ureq::Response, Instant), UpdateFailure> {
+    fn response(&self, url: &str) -> Result<Response<Body>, UpdateFailure> {
         ensure_background_thread()?;
-        let started_at = Instant::now();
-        let response = self.agent.get(url).call().map_err(map_ureq_error)?;
-        Ok((response, started_at))
+        self.agent.get(url).call().map_err(map_ureq_error)
     }
+}
+
+fn response_content_length(
+    response: &Response<Body>,
+    expected_length: Option<u64>,
+) -> Result<Option<u64>, UpdateFailure> {
+    let content_length = response
+        .headers()
+        .get(CONTENT_LENGTH)
+        .map(|value| {
+            value
+                .to_str()
+                .map_err(|_| UpdateFailure::ContentLengthMismatch)
+        })
+        .transpose()?;
+    validate_http_response_metadata(
+        response.status().as_u16(),
+        &response.get_uri().to_string(),
+        content_length,
+        expected_length,
+    )
 }
 
 impl UpdateFetch for HttpsUpdateFetch {
     fn fetch_manifest(&self, url: &str) -> Result<Vec<u8>, UpdateFailure> {
-        let (response, started_at) = self.response(url)?;
-        let content_length = validate_http_response_metadata(
-            response.status(),
-            response.get_url(),
-            response.header("Content-Length"),
-            None,
-        )?;
+        let response = self.response(url)?;
+        let content_length = response_content_length(&response, None)?;
         if content_length.is_some_and(|length| length > MAX_UPDATE_MANIFEST_BYTES) {
             return Err(UpdateFailure::ManifestTooLarge);
         }
-        read_bounded_manifest(OverallDeadlineReader::new(
-            response.into_reader(),
-            started_at,
-        ))
+        read_bounded_manifest(response.into_body().into_reader())
     }
 
     fn fetch_artifact(
@@ -1589,50 +1627,12 @@ impl UpdateFetch for HttpsUpdateFetch {
         if artifact.size == 0 || artifact.size > MAX_UPDATE_ARTIFACT_BYTES {
             return Err(UpdateFailure::InvalidArtifactSize);
         }
-        let (response, started_at) = self.response(&artifact.url)?;
-        let content_length = validate_http_response_metadata(
-            response.status(),
-            response.get_url(),
-            response.header("Content-Length"),
-            Some(artifact.size),
-        )?;
+        let response = self.response(&artifact.url)?;
+        let content_length = response_content_length(&response, Some(artifact.size))?;
         Ok(DownloadResponse {
             content_length,
-            reader: Box::new(OverallDeadlineReader::new(
-                response.into_reader(),
-                started_at,
-            )),
+            reader: Box::new(response.into_body().into_reader()),
         })
-    }
-}
-
-struct OverallDeadlineReader<R> {
-    inner: R,
-    started_at: Instant,
-}
-
-impl<R> OverallDeadlineReader<R> {
-    const fn new(inner: R, started_at: Instant) -> Self {
-        Self { inner, started_at }
-    }
-}
-
-impl<R: Read> Read for OverallDeadlineReader<R> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if self.started_at.elapsed() >= Duration::from_secs(UPDATE_OVERALL_TIMEOUT_SECONDS) {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "update request exceeded overall timeout",
-            ));
-        }
-        let read = self.inner.read(buffer)?;
-        if self.started_at.elapsed() >= Duration::from_secs(UPDATE_OVERALL_TIMEOUT_SECONDS) {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "update request exceeded overall timeout",
-            ));
-        }
-        Ok(read)
     }
 }
 
@@ -1679,8 +1679,9 @@ pub fn validate_http_response_metadata(
 
 fn map_ureq_error(error: ureq::Error) -> UpdateFailure {
     match error {
-        ureq::Error::Status(_, _) => UpdateFailure::HttpStatus,
-        ureq::Error::Transport(_) => UpdateFailure::Network,
+        ureq::Error::StatusCode(_) => UpdateFailure::HttpStatus,
+        ureq::Error::RequireHttpsOnly(_) => UpdateFailure::InsecureTransport,
+        _ => UpdateFailure::Network,
     }
 }
 
@@ -1974,7 +1975,7 @@ impl DmgOpener for MacOsWorkspaceOpener {
                 let Ok(url) = file_url_for_path(path) else {
                     return false;
                 };
-                unsafe { NSWorkspace::sharedWorkspace().openURL(&url) }
+                NSWorkspace::sharedWorkspace().openURL(&url)
             },
         )
     }

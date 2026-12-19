@@ -202,7 +202,7 @@ pub fn embedded_model_manifest() -> Result<ModelManifest, ModelManifestError> {
 pub fn validate_production_model_manifest(
     bytes: &[u8],
 ) -> Result<ModelManifest, ModelManifestError> {
-    let actual = format!("{:x}", Sha256::digest(bytes));
+    let actual = crate::digest_format::sha256_hex(Sha256::digest(bytes));
     if actual != PRODUCTION_MODEL_MANIFEST_SHA256 {
         return Err(ModelManifestError::ProductionDigestMismatch {
             expected: PRODUCTION_MODEL_MANIFEST_SHA256,
@@ -529,7 +529,7 @@ fn digest_reader_bounded(reader: &mut impl Read, expected_size: u64) -> io::Resu
         hasher.update(&buffer[..read]);
     }
     Ok(BoundedDigest {
-        sha256: format!("{:x}", hasher.finalize()),
+        sha256: crate::digest_format::sha256_hex(hasher.finalize()),
         bytes_read,
         exceeded_expected_size: bytes_read > expected_size,
     })

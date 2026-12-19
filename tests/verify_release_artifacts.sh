@@ -159,7 +159,7 @@ EOF
     chmod 755 "$app/Contents/MacOS/PTT2me"
     printf '%s' executable-payload >"$app/Contents/MacOS/payload.bin"
     printf '%s' sherpa-payload >"$app/Contents/Frameworks/libsherpa-onnx-c-api.dylib"
-    printf '%s' onnx-payload >"$app/Contents/Frameworks/libonnxruntime.1.17.1.dylib"
+    printf '%s' onnx-payload >"$app/Contents/Frameworks/libonnxruntime.dylib"
     ln -s /Applications "$IMAGE_ROOT/$variant/Applications"
 }
 
@@ -236,7 +236,7 @@ write_fixture() {
     UPDATE_SIZE="$(stat -f '%z' "$UPDATE_DMG")"
     PAYLOAD="$TEMP_ROOT/payload-$FIXTURE_INDEX.json"
     printf '%s\n' \
-        "{\"channel\":\"stable\",\"version\":\"1.1.0\",\"build\":202608111200,\"source_commit\":\"$SOURCE_COMMIT\",\"minimum_macos\":\"13.0\",\"architecture\":\"arm64\",\"required_model\":{\"id\":\"gigaam-v4-rnnt-v1\",\"manifest_sha256\":\"$MODEL_SHA\"},\"fresh_install\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v1.1.0/PTT2me-1.1.0-full-macos-arm64.dmg\",\"sha256\":\"$FULL_SHA\",\"size\":$FULL_SIZE},\"application_update\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v1.1.0/PTT2me-1.1.0-update-macos-arm64.dmg\",\"sha256\":\"$UPDATE_SHA\",\"size\":$UPDATE_SIZE},\"published_at\":\"2026-08-11T12:00:00Z\"}" \
+        "{\"channel\":\"stable\",\"version\":\"1.1.0\",\"build\":202608111200,\"source_commit\":\"$SOURCE_COMMIT\",\"minimum_macos\":\"15.0\",\"architecture\":\"arm64\",\"required_model\":{\"id\":\"gigaam-v4-rnnt-v1\",\"manifest_sha256\":\"$MODEL_SHA\"},\"fresh_install\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v1.1.0/PTT2me-1.1.0-full-macos-arm64.dmg\",\"sha256\":\"$FULL_SHA\",\"size\":$FULL_SIZE},\"application_update\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v1.1.0/PTT2me-1.1.0-update-macos-arm64.dmg\",\"sha256\":\"$UPDATE_SHA\",\"size\":$UPDATE_SIZE},\"published_at\":\"2026-08-11T12:00:00Z\"}" \
         >"$PAYLOAD"
     "$SIGNER" "$PRIVATE_KEY" "$PAYLOAD" "$SIGNED_MANIFEST"
     printf '%s  %s\n' "$FULL_SHA" "$(basename -- "$FULL_DMG")" >"$FULL_CHECKSUM"
@@ -330,7 +330,7 @@ resign_payload_version() {
     local version="$1"
     local replacement="$TEMP_ROOT/replacement-payload-$FIXTURE_INDEX.json"
     printf '%s\n' \
-        "{\"channel\":\"stable\",\"version\":\"$version\",\"build\":202608111200,\"source_commit\":\"$SOURCE_COMMIT\",\"minimum_macos\":\"13.0\",\"architecture\":\"arm64\",\"required_model\":{\"id\":\"gigaam-v4-rnnt-v1\",\"manifest_sha256\":\"$MODEL_SHA\"},\"fresh_install\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v$version/PTT2me-$version-full-macos-arm64.dmg\",\"sha256\":\"$FULL_SHA\",\"size\":$FULL_SIZE},\"application_update\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v$version/PTT2me-$version-update-macos-arm64.dmg\",\"sha256\":\"$UPDATE_SHA\",\"size\":$UPDATE_SIZE},\"published_at\":\"2026-08-11T12:00:00Z\"}" \
+        "{\"channel\":\"stable\",\"version\":\"$version\",\"build\":202608111200,\"source_commit\":\"$SOURCE_COMMIT\",\"minimum_macos\":\"15.0\",\"architecture\":\"arm64\",\"required_model\":{\"id\":\"gigaam-v4-rnnt-v1\",\"manifest_sha256\":\"$MODEL_SHA\"},\"fresh_install\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v$version/PTT2me-$version-full-macos-arm64.dmg\",\"sha256\":\"$FULL_SHA\",\"size\":$FULL_SIZE},\"application_update\":{\"url\":\"https://github.com/Torin2023/PTT2me/releases/download/v$version/PTT2me-$version-update-macos-arm64.dmg\",\"sha256\":\"$UPDATE_SHA\",\"size\":$UPDATE_SIZE},\"published_at\":\"2026-08-11T12:00:00Z\"}" \
         >"$replacement"
     rm "$SIGNED_MANIFEST"
     "$SIGNER" "$PRIVATE_KEY" "$replacement" "$SIGNED_MANIFEST"

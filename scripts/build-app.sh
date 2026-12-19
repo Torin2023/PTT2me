@@ -109,7 +109,7 @@ LICENSE_DESTINATION="$RESOURCES/licenses"
 ICON_SOURCE="$REPO_ROOT/assets/PTT2me.icns"
 RELEASE_DIR="target/$TARGET/release"
 SHERPA_DYLIB="libsherpa-onnx-c-api.dylib"
-ONNX_DYLIB="libonnxruntime.1.17.1.dylib"
+ONNX_DYLIB="libonnxruntime.dylib"
 
 require_nonempty_file() {
     [[ -s "$1" ]] || {
@@ -142,7 +142,6 @@ install_arm64_library() {
 for license_file in \
     GIGAAM-MIT.txt \
     RTRB-MIT.txt \
-    SHERPA-RS-MIT.txt \
     SHERPA-ONNX-APACHE-2.0.txt \
     ONNXRUNTIME-MIT.txt \
     ONNXRUNTIME-NOTICES.txt; do
@@ -179,7 +178,7 @@ SOURCE_COMMIT="${EXPLICIT_SOURCE_COMMIT:-$HEAD_COMMIT}"
 [[ "$SOURCE_COMMIT" == "$HEAD_COMMIT" ]] ||
     fail "explicit source commit must match exact git HEAD"
 
-export MACOSX_DEPLOYMENT_TARGET=13.0
+export MACOSX_DEPLOYMENT_TARGET=15.0
 cargo build --release --target "$TARGET"
 
 EXECUTABLE_SOURCE="$RELEASE_DIR/ptt2me"
@@ -206,7 +205,6 @@ fi
 for license_file in \
     GIGAAM-MIT.txt \
     RTRB-MIT.txt \
-    SHERPA-RS-MIT.txt \
     SHERPA-ONNX-APACHE-2.0.txt \
     ONNXRUNTIME-MIT.txt \
     ONNXRUNTIME-NOTICES.txt; do
@@ -245,6 +243,17 @@ rewrite_dependency "$MACOS/$PRODUCT" "$SHERPA_DYLIB"
 rewrite_dependency "$MACOS/$PRODUCT" "$ONNX_DYLIB"
 rewrite_dependency "$FRAMEWORKS/$SHERPA_DYLIB" "$ONNX_DYLIB"
 
+# Loose Cargo executables need target-local runtime lookup; the distributed app
+# must use only its signed Frameworks directory.
+while IFS= read -r rpath; do
+    case "$rpath" in
+        '@loader_path'|'@loader_path/..')
+            install_name_tool -delete_rpath "$rpath" "$MACOS/$PRODUCT"
+            ;;
+    esac
+done < <(otool -l "$MACOS/$PRODUCT" |
+    awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }')
+
 if ! otool -l "$MACOS/$PRODUCT" |
     awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }' |
     grep -Fxq '@executable_path/../Frameworks'; then
@@ -265,7 +274,7 @@ plutil -create xml1 "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_VERSION" "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :PTT2meSourceCommit string $SOURCE_COMMIT" "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :PTT2meDistributionVariant string $VARIANT" "$PLIST"
-/usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 13.0" "$PLIST"
+/usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 15.0" "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$PLIST"
 /usr/libexec/PlistBuddy -c \
     "Add :NSMicrophoneUsageDescription string PTT2me uses the microphone only while you hold Fn to dictate text." \

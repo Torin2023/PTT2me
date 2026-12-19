@@ -16,7 +16,7 @@ fi
 cargo build --locked --example runtime_gui_fixture --features test-support
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks"
 cp "$TARGET/debug/examples/runtime_gui_fixture" "$EXEC"
-for lib in libsherpa-onnx-c-api.dylib libonnxruntime.1.17.1.dylib; do
+for lib in libsherpa-onnx-c-api.dylib libonnxruntime.dylib; do
   cp -L "$TARGET/debug/examples/$lib" "$APP/Contents/Frameworks/$lib"
   codesign --force --sign - "$APP/Contents/Frameworks/$lib"
 done
@@ -30,7 +30,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>RuntimeFixture</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
-<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 </dict></plist>
 PLIST
 codesign --force --sign - "$APP"

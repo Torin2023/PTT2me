@@ -142,9 +142,9 @@ fn overlapping_phrases_use_one_clipboard_and_deliver_in_order_without_loss_or_re
     ));
     let events = fixture.events.borrow();
     assert_eq!(events.len(), COUNT as usize * 4);
-    for (id, actual) in (1..=COUNT).zip(events.chunks_exact(4)) {
+    for (id, actual) in (1..=COUNT).zip(events.as_chunks::<4>().0) {
         assert_eq!(
-            actual,
+            *actual,
             ["snapshot", "paste", "restore", "drop"].map(|step| (id, step))
         );
     }

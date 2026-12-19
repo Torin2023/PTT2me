@@ -9,15 +9,13 @@ mod quality;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use objc2::{msg_send, rc::autoreleasepool, sel, ClassType};
+use objc2::{msg_send, rc::autoreleasepool, sel, ClassType, MainThreadMarker};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEventMask, NSMenu,
     NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSTextView, NSWindow, NSWindowStyleMask,
     NSWorkspace,
 };
-use objc2_foundation::{
-    MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString,
-};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
 use ptt2me::asr::AsrProfile;
 use ptt2me::model_store::{embedded_model_manifest, verify_model_directory};
 use ptt2me::runtime::gui_fixture::{FaultPhase, Fixture};
@@ -141,12 +139,12 @@ fn run(preflight: bool) -> Result<(), &'static str> {
             mtm.alloc(),
             rect,
             NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
-            NSBackingStoreType::NSBackingStoreBuffered,
+            NSBackingStoreType::Buffered,
             false,
         )
     };
     let local = NSRect::new(NSPoint::new(0.0, 0.0), rect.size);
-    let editor = unsafe { NSTextView::initWithFrame(mtm.alloc(), local) };
+    let editor = NSTextView::initWithFrame(mtm.alloc(), local);
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(&NSString::from_str("PTT2me Runtime fixture"));
     window.setContentView(Some(&editor));
@@ -207,7 +205,7 @@ fn run(preflight: bool) -> Result<(), &'static str> {
         println!("PASS: hosted permissions and owned AppKit editor focus");
         return Ok(());
     };
-    let board = unsafe { NSPasteboard::generalPasteboard() };
+    let board = NSPasteboard::generalPasteboard();
     let marker = NSString::from_str("PTT2me isolated fixture clipboard marker");
     unsafe {
         board.clearContents();
@@ -226,34 +224,30 @@ fn run(preflight: bool) -> Result<(), &'static str> {
         fixture.press(sample.clone())?;
         fixture.release()?;
         if !pump_until(
-            || {
-                fixture.ready()
-                    && fixture.clipboard_restored()
-                    && !unsafe { editor.string().is_empty() }
-            },
+            || fixture.ready() && fixture.clipboard_restored() && !editor.string().is_empty(),
             Duration::from_secs(60),
         ) || !marker_restored()
-            || quality::normalize(&unsafe { editor.string().to_string() })
+            || quality::normalize(&editor.string().to_string())
                 .map_err(|_| "standalone editor result out of range")?
                 != references[0]
         {
             return Err("standalone phrase or clipboard did not match");
         }
         println!("PASS: single phrase");
-        unsafe { editor.setString(&NSString::from_str("")) };
+        editor.setString(&NSString::from_str(""));
 
         let mut previous = String::new();
         for (index, case) in corpus.cases.into_iter().enumerate() {
             fixture.press(case.samples)?;
             let released = fixture.release()?;
             if !pump_until(
-                || unsafe { editor.string().to_string() != previous },
+                || editor.string().to_string() != previous,
                 Duration::from_secs(60),
             ) {
                 return Err("recognized text did not reach the editor");
             }
             let visible = released.elapsed();
-            let actual = unsafe { editor.string().to_string() };
+            let actual = editor.string().to_string();
             let suffix = actual
                 .strip_prefix(&previous)
                 .ok_or("editor prefix changed")?;
@@ -276,7 +270,7 @@ fn run(preflight: bool) -> Result<(), &'static str> {
             return Err("clipboard transaction did not settle");
         }
         if pump_until(
-            || unsafe { editor.string().to_string() != previous },
+            || editor.string().to_string() != previous,
             Duration::from_millis(200),
         ) || !marker_restored()
         {
@@ -302,7 +296,7 @@ fn run(preflight: bool) -> Result<(), &'static str> {
             {
                 return Err("worker-exit recovery or original restore deadline was not verified");
             }
-            let actual = unsafe { editor.string().to_string() };
+            let actual = editor.string().to_string();
             let suffix = actual
                 .strip_prefix(&previous)
                 .ok_or("editor prefix changed after worker exit")?;
@@ -315,7 +309,7 @@ fn run(preflight: bool) -> Result<(), &'static str> {
             }
             previous = actual;
             if pump_until(
-                || unsafe { editor.string().to_string() != previous },
+                || editor.string().to_string() != previous,
                 Duration::from_millis(200),
             ) {
                 return Err("late duplicated output after worker exit");
@@ -328,7 +322,7 @@ fn run(preflight: bool) -> Result<(), &'static str> {
         fixture.press(sample.clone())?;
         fixture.release()?;
         if !pump_until(
-            || unsafe { editor.string().to_string() != previous },
+            || editor.string().to_string() != previous,
             Duration::from_secs(60),
         ) || fixture.clipboard_restored()
         {
@@ -351,7 +345,7 @@ fn run(preflight: bool) -> Result<(), &'static str> {
         {
             return Err("the new clipboard value did not survive");
         }
-        let actual = unsafe { editor.string().to_string() };
+        let actual = editor.string().to_string();
         let suffix = actual
             .strip_prefix(&previous)
             .ok_or("clipboard case replaced editor prefix")?;
@@ -370,7 +364,7 @@ fn run(preflight: bool) -> Result<(), &'static str> {
             return Err("shutdown case did not stage a paste");
         }
         fixture.finish()?;
-        if unsafe { editor.string().to_string() } != previous
+        if editor.string().to_string() != previous
             || unsafe { board.stringForType(NSPasteboardTypeString) }.as_deref()
                 != Some(&*fresh_marker)
         {

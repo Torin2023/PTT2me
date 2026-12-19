@@ -243,7 +243,7 @@ pub fn verify_artifact(
     if total != artifact.size {
         return Err(ManifestError::ArtifactSizeMismatch);
     }
-    let digest = format!("{:x}", hasher.finalize());
+    let digest = crate::digest_format::sha256_hex(hasher.finalize());
     if digest != artifact.sha256 {
         return Err(ManifestError::ArtifactDigestMismatch);
     }
@@ -453,6 +453,33 @@ pub(crate) mod tests {
 
     fn valid_release() -> super::VerifiedRelease {
         verify_envelope(SIGNED_ENVELOPE, &TEST_PUBLIC_KEY).unwrap()
+    }
+
+    #[test]
+    fn published_release_records_keep_their_signature_and_original_macos_floor() {
+        let key: [u8; 32] = STANDARD
+            .decode(include_str!("../updates/public-key.txt").trim())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let releases: [(&str, &[u8], &str); 2] = [
+            (
+                "1.4.0",
+                include_bytes!("../updates/releases/1.4.0.json"),
+                "gigaam-v3-rnnt-v1",
+            ),
+            (
+                "2.0.4",
+                include_bytes!("../updates/releases/2.0.4.json"),
+                "gigaam-v4-rnnt-v1",
+            ),
+        ];
+        for (version, envelope, model) in releases {
+            let release = verify_envelope(envelope, &key).unwrap();
+            assert_eq!(release.version.to_string(), version);
+            assert_eq!(release.minimum_macos.to_string(), "13.0");
+            assert_eq!(release.required_model.id, model);
+        }
     }
 
     #[test]

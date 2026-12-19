@@ -155,7 +155,7 @@ impl AudioRecorder {
             let config: cpal::StreamConfig = supported_config.into();
 
             self.consumer = None;
-            self.source_rate = config.sample_rate.0;
+            self.source_rate = config.sample_rate;
             let channels = config.channels;
             let capacity = capture_capacity(self.source_rate);
 
@@ -167,18 +167,16 @@ impl AudioRecorder {
             };
             let (stream, consumer) = match sample_format {
                 cpal::SampleFormat::F32 => {
-                    build_capture_stream(&device, &config, capacity, context(), |sample: f32| {
-                        sample
-                    })
+                    build_capture_stream(&device, config, capacity, context(), |sample: f32| sample)
                 }
                 cpal::SampleFormat::I16 => {
-                    build_capture_stream(&device, &config, capacity, context(), normalize_i16)
+                    build_capture_stream(&device, config, capacity, context(), normalize_i16)
                 }
                 cpal::SampleFormat::U16 => {
-                    build_capture_stream(&device, &config, capacity, context(), normalize_u16)
+                    build_capture_stream(&device, config, capacity, context(), normalize_u16)
                 }
                 cpal::SampleFormat::F64 => {
-                    build_capture_stream(&device, &config, capacity, context(), |sample: f64| {
+                    build_capture_stream(&device, config, capacity, context(), |sample: f64| {
                         sample as f32
                     })
                 }
@@ -297,11 +295,11 @@ struct CaptureStreamContext {
 
 fn build_capture_stream<T, F>(
     device: &cpal::Device,
-    config: &cpal::StreamConfig,
+    config: cpal::StreamConfig,
     capacity: usize,
     context: CaptureStreamContext,
     convert: F,
-) -> Result<(cpal::Stream, Consumer<f32>), cpal::BuildStreamError>
+) -> Result<(cpal::Stream, Consumer<f32>), cpal::Error>
 where
     T: cpal::SizedSample + Copy,
     F: Fn(T) -> f32 + Copy + Send + 'static,

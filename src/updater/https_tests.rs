@@ -2,7 +2,7 @@
 use super::*;
 use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer},
-    ClientConfig, RootCertStore, ServerConfig, ServerConnection, StreamOwned,
+    ServerConfig, ServerConnection, StreamOwned,
 };
 use std::{
     io::{BufRead, BufReader, Write},
@@ -10,13 +10,14 @@ use std::{
     process::Command,
     sync::{mpsc, Arc},
     thread,
+    time::Instant,
 };
 
 const LIMIT: Duration = Duration::from_secs(6);
 
 struct TestTls {
     server: Arc<ServerConfig>,
-    client: Arc<ClientConfig>,
+    roots: RootCerts,
 }
 
 fn openssl(dir: &Path, args: &[&str]) {
@@ -115,25 +116,30 @@ fn test_tls() -> TestTls {
     );
 
     let cert = |file| CertificateDer::from(std::fs::read(dir.join(file)).unwrap());
-    let mut roots = RootCertStore::empty();
-    roots.add(cert("ca.der")).unwrap();
+    let roots =
+        RootCerts::new_with_certs(&[
+            ureq::tls::Certificate::from_der(cert("ca.der").as_ref()).to_owned()
+        ]);
     let key = PrivateKeyDer::try_from(std::fs::read(dir.join("leaf-key.der")).unwrap()).unwrap();
-    let server = ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert("leaf.der")], key)
-        .unwrap();
-    let client = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let server =
+        ServerConfig::builder_with_provider(rustls::crypto::aws_lc_rs::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert("leaf.der")], key)
+            .unwrap();
     TestTls {
         server: Arc::new(server),
-        client: Arc::new(client),
+        roots,
     }
 }
 
 enum Reply {
     Wire(String),
-    Stall(mpsc::Receiver<()>),
+    Stall {
+        prefix: &'static str,
+        release: mpsc::Receiver<()>,
+    },
 }
 
 fn response(status: &str, headers: &str, body: &str) -> Reply {
@@ -190,7 +196,10 @@ fn serve(
                     tls.conn.send_close_notify();
                     tls.flush().unwrap();
                 }
-                Reply::Stall(release) => {
+                Reply::Stall { prefix, release } => {
+                    let mut tls = stream.into_inner();
+                    tls.write_all(prefix.as_bytes()).unwrap();
+                    tls.flush().unwrap();
                     release.recv_timeout(LIMIT).unwrap();
                 }
             }
@@ -202,11 +211,12 @@ fn serve(
 
 fn client(tls: &TestTls, read_timeout: Duration) -> HttpsUpdateFetch {
     HttpsUpdateFetch {
-        agent: HttpsUpdateFetch::agent_builder()
-            .try_proxy_from_env(false)
-            .timeout_read(read_timeout)
-            .tls_config(tls.client.clone())
-            .build(),
+        agent: HttpsUpdateFetch::configured_agent(
+            tls.roots.clone(),
+            read_timeout,
+            Duration::from_secs(UPDATE_OVERALL_TIMEOUT_SECONDS),
+            false,
+        ),
     }
 }
 
@@ -244,10 +254,14 @@ fn real_https_redirect_limits_and_failed_download_are_recoverable() {
         fetch.fetch_manifest(&format!("{origin}/start")).unwrap(),
         b"ok"
     );
-    assert!(fetch.fetch_manifest(&insecure_target).is_err());
-    assert!(fetch
-        .fetch_manifest(&format!("{origin}/downgrade"))
-        .is_err());
+    assert_eq!(
+        fetch.fetch_manifest(&insecure_target),
+        Err(UpdateFailure::InsecureTransport)
+    );
+    assert_eq!(
+        fetch.fetch_manifest(&format!("{origin}/downgrade")),
+        Err(UpdateFailure::InsecureTransport),
+    );
     assert_eq!(
         plain.accept().unwrap_err().kind(),
         io::ErrorKind::WouldBlock
@@ -288,12 +302,66 @@ fn real_https_redirect_limits_and_failed_download_are_recoverable() {
     );
 
     let (completed, received) = mpsc::channel();
-    let (origin, stalled) = serve(&tls.server, |_| vec![Reply::Stall(received)]);
+    let (origin, stalled) = serve(&tls.server, |_| {
+        vec![Reply::Stall {
+            prefix: "",
+            release: received,
+        }]
+    });
     let timed_out =
         client(&tls, Duration::from_secs(1)).fetch_manifest(&format!("{origin}/no-response"));
     completed.send(()).unwrap();
     assert_eq!(timed_out, Err(UpdateFailure::Network));
     assert_eq!(stalled.join().unwrap(), ["/no-response"]);
+}
+
+#[test]
+fn real_https_keeps_redirect_and_body_deadlines_bounded() {
+    let tls = test_tls();
+    let fetch = client(&tls, LIMIT);
+    let (origin, server) = serve(&tls.server, |origin| {
+        (1..=UPDATE_MAX_REDIRECTS + 1)
+            .map(|next| {
+                response(
+                    "302 Found",
+                    &format!("Location: {origin}/{next}\r\nContent-Length: 0\r\n"),
+                    "",
+                )
+            })
+            .collect()
+    });
+    assert_eq!(
+        fetch.fetch_manifest(&format!("{origin}/0")),
+        Err(UpdateFailure::Network),
+    );
+    assert_eq!(
+        server.join().unwrap(),
+        (0..=UPDATE_MAX_REDIRECTS)
+            .map(|index| format!("/{index}"))
+            .collect::<Vec<_>>(),
+    );
+
+    let (completed, received) = mpsc::channel();
+    let (origin, server) = serve(&tls.server, |_| {
+        vec![Reply::Stall {
+            prefix: "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nab",
+            release: received,
+        }]
+    });
+    let fetch = HttpsUpdateFetch {
+        agent: HttpsUpdateFetch::configured_agent(
+            tls.roots.clone(),
+            LIMIT,
+            Duration::from_secs(2),
+            false,
+        ),
+    };
+    let started = Instant::now();
+    let result = fetch.fetch_manifest(&format!("{origin}/stalled-body"));
+    completed.send(()).unwrap();
+    assert_eq!(result, Err(UpdateFailure::Network));
+    assert!(started.elapsed() < LIMIT);
+    assert_eq!(server.join().unwrap(), ["/stalled-body"]);
 }
 
 #[test]

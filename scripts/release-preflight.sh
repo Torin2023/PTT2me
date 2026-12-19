@@ -3,7 +3,7 @@ set -euo pipefail
 
 readonly PRODUCT="PTT2me"
 readonly MODEL_ID="gigaam-v4-rnnt-v1"
-readonly MINIMUM_MACOS_MAJOR=13
+readonly MINIMUM_MACOS_MAJOR=15
 readonly FIXED_RESERVE_BYTES=1073741824
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -179,7 +179,7 @@ MACOS_VERSION="$(sw_vers -productVersion 2>/dev/null)" ||
     fail environment "macOS version is not canonical: $MACOS_VERSION"
 MACOS_MAJOR="${MACOS_VERSION%%.*}"
 [[ "$MACOS_MAJOR" -ge "$MINIMUM_MACOS_MAJOR" ]] ||
-    fail environment "macOS 13.0 or newer is required, found $MACOS_VERSION"
+    fail environment "macOS 15.0 or newer is required, found $MACOS_VERSION"
 
 TOOLCHAIN_CHANNEL="$(awk -F '"' '/^[[:space:]]*channel = "/ { print $2; exit }' "$REPO_ROOT/rust-toolchain.toml")"
 [[ "$TOOLCHAIN_CHANNEL" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||

@@ -1,2 +1,6 @@
 [env]
-MACOSX_DEPLOYMENT_TARGET = { value = "13.0", force = true }
+MACOSX_DEPLOYMENT_TARGET = { value = "15.0", force = true }
+
+# Prepared by scripts/prepare-sherpa-runtime.sh. Fail closed rather than letting
+# the upstream build script fetch an unchecked native archive.
+SHERPA_ONNX_LIB_DIR = { value = "target/native/sherpa-onnx-2.0.4/lib", relative = true, force = true }

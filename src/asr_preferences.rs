@@ -67,7 +67,7 @@ pub(crate) struct SystemAsrPreferenceStore {
 impl SystemAsrPreferenceStore {
     pub(crate) fn standard() -> Self {
         Self {
-            defaults: unsafe { NSUserDefaults::standardUserDefaults() },
+            defaults: NSUserDefaults::standardUserDefaults(),
         }
     }
 }
@@ -75,7 +75,9 @@ impl SystemAsrPreferenceStore {
 impl RawAsrPreferenceStore for SystemAsrPreferenceStore {
     fn profile(&self) -> Option<String> {
         let key = NSString::from_str(PROFILE_KEY);
-        unsafe { self.defaults.stringForKey(&key) }.map(|value| value.to_string())
+        self.defaults
+            .stringForKey(&key)
+            .map(|value| value.to_string())
     }
 
     fn set_profile(&mut self, value: &str) -> Result<(), AsrPreferenceError> {

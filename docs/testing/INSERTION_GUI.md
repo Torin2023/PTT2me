@@ -30,7 +30,7 @@ pasteboard service в headless/sandbox среде является ограни�
 
 ## Сборка и запуск
 
-Нужны Apple Silicon, macOS 13+, Command Line Tools и настроенный Rust toolchain.
+Нужны Apple Silicon, macOS 15+, Command Line Tools и настроенный Rust toolchain.
 
 ```bash
 bash scripts/test-insertion-gui.sh --build-only

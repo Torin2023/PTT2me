@@ -37,7 +37,7 @@ write_fake_tools() {
     printf '%s\n' \
         '#!/bin/bash' \
         '[[ "$1" == "-productVersion" ]] || exit 91' \
-        'printf "%s\n" "${FAKE_MACOS:-14.0}"' >"$FAKE_BIN/sw_vers"
+        'printf "%s\n" "${FAKE_MACOS:-15.0}"' >"$FAKE_BIN/sw_vers"
     printf '%s\n' \
         '#!/bin/bash' \
         'printf "rustc %s (fixture 2026-08-01)\n" "${FAKE_RUSTC_VERSION:-1.94.0}"' \
@@ -192,7 +192,7 @@ write_fixture_repo
 FAKE_ARCH='x86_64' expect_failure environment preflight_command
 
 write_fixture_repo
-FAKE_MACOS='12.6' expect_failure environment preflight_command
+FAKE_MACOS='14.7' expect_failure environment preflight_command
 
 write_fixture_repo
 FAKE_RUSTC_VERSION='1.93.0' expect_failure toolchain preflight_command

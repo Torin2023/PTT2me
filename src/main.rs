@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
-use objc2_foundation::MainThreadMarker;
 use ptt2me::asr::AsrProfile;
 use ptt2me::permissions::prime_microphone_and_exit;
 use ptt2me::release_manifest::verify_release_files;
@@ -84,13 +84,13 @@ fn main() -> ExitCode {
     };
     let application = NSApplication::sharedApplication(main_thread);
     let policy_set = application.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-    let current_policy = unsafe { application.activationPolicy() };
+    let current_policy = application.activationPolicy();
     if !activation_policy_allows_launch(current_policy, policy_set) {
         tracing::error!(error_category = "app_activation_policy");
         return ExitCode::FAILURE;
     }
     let mut runtime = Runtime::start(main_thread);
-    unsafe { application.run() };
+    application.run();
     finish_after_run(&mut runtime);
     ExitCode::SUCCESS
 }

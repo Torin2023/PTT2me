@@ -3,6 +3,7 @@ use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use ptt2me::digest_format::sha256_hex;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -98,7 +99,7 @@ pub(super) fn load(manifest_path: &Path) -> Result<LoadedCorpus, String> {
             base.join(wav)
         };
         let bytes = read_bounded_regular(&wav_path, MAX_WAV_BYTES, "WAV file")?;
-        if format!("{:x}", Sha256::digest(&bytes)) != sha256 {
+        if sha256_hex(Sha256::digest(&bytes)) != sha256 {
             return Err(format!("corpus case {id} WAV digest mismatch"));
         }
         let decoded = decode_mono_pcm16_wav(&bytes)?;
@@ -120,7 +121,7 @@ pub(super) fn load(manifest_path: &Path) -> Result<LoadedCorpus, String> {
     }
     Ok(LoadedCorpus {
         cases: corpus,
-        manifest_sha256: format!("{:x}", Sha256::digest(&manifest_bytes)),
+        manifest_sha256: sha256_hex(Sha256::digest(&manifest_bytes)),
     })
 }
 
@@ -230,7 +231,9 @@ fn decode_mono_pcm16_wav(bytes: &[u8]) -> Result<WavData, String> {
         return Err("WAV PCM16 data has an odd byte count".to_owned());
     }
     let samples = data
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|sample| normalize_i16(i16::from_le_bytes([sample[0], sample[1]])))
         .collect::<Vec<_>>();
     Ok(WavData {
@@ -293,7 +296,7 @@ mod tests {
         let wav_path = directory.path().join("sample.wav");
         let bytes = wav(1, 16_000, 16, &[0; 16_000]);
         fs::write(&wav_path, &bytes).unwrap();
-        let digest = format!("{:x}", Sha256::digest(&bytes));
+        let digest = sha256_hex(Sha256::digest(&bytes));
         let manifest_path = directory.path().join("corpus.json");
         let manifest = serde_json::json!([{
             "id": "sample",
@@ -424,7 +427,7 @@ mod tests {
         assert_eq!(bytes.len(), EXPECTED_MAX_WAV_BYTES);
 
         fs::write(directory.path().join("sample.wav"), &bytes).unwrap();
-        let digest = format!("{:x}", Sha256::digest(&bytes));
+        let digest = sha256_hex(Sha256::digest(&bytes));
         update_single_case_manifest(&manifest, |entry| {
             entry.insert(
                 "duration_seconds".into(),
@@ -463,7 +466,7 @@ mod tests {
         let bytes = wav(1, 16_000, 16, &vec![0; FIRST_REJECTED_AUDIO_FRAMES]);
         assert!(bytes.len() < 841_856);
         fs::write(directory.path().join("sample.wav"), &bytes).unwrap();
-        let digest = format!("{:x}", Sha256::digest(&bytes));
+        let digest = sha256_hex(Sha256::digest(&bytes));
         update_single_case_manifest(&manifest, |entry| {
             entry.insert(
                 "duration_seconds".into(),

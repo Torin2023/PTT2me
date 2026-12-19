@@ -112,7 +112,7 @@ pub struct SystemOutputPreferenceStore {
 impl SystemOutputPreferenceStore {
     pub fn standard() -> Self {
         Self {
-            defaults: unsafe { NSUserDefaults::standardUserDefaults() },
+            defaults: NSUserDefaults::standardUserDefaults(),
         }
     }
 }
@@ -120,40 +120,32 @@ impl SystemOutputPreferenceStore {
 impl RawOutputPreferenceStore for SystemOutputPreferenceStore {
     fn restore_delay_ms(&self) -> Option<isize> {
         let key = NSString::from_str(RESTORE_DELAY_KEY);
-        unsafe {
-            self.defaults.objectForKey(&key)?;
-            Some(self.defaults.integerForKey(&key))
-        }
+        self.defaults.objectForKey(&key)?;
+        Some(self.defaults.integerForKey(&key))
     }
 
     fn set_restore_delay_ms(&mut self, value: isize) -> Result<(), OutputPreferenceError> {
         let key = NSString::from_str(RESTORE_DELAY_KEY);
-        unsafe {
-            self.defaults.setInteger_forKey(value, &key);
-            self.defaults
-                .synchronize()
-                .then_some(())
-                .ok_or(OutputPreferenceError::WriteFailed)
-        }
+        self.defaults.setInteger_forKey(value, &key);
+        self.defaults
+            .synchronize()
+            .then_some(())
+            .ok_or(OutputPreferenceError::WriteFailed)
     }
 
     fn append_space(&self) -> Option<bool> {
         let key = NSString::from_str(APPEND_SPACE_KEY);
-        unsafe {
-            self.defaults.objectForKey(&key)?;
-            Some(self.defaults.boolForKey(&key))
-        }
+        self.defaults.objectForKey(&key)?;
+        Some(self.defaults.boolForKey(&key))
     }
 
     fn set_append_space(&mut self, value: bool) -> Result<(), OutputPreferenceError> {
         let key = NSString::from_str(APPEND_SPACE_KEY);
-        unsafe {
-            self.defaults.setBool_forKey(value, &key);
-            self.defaults
-                .synchronize()
-                .then_some(())
-                .ok_or(OutputPreferenceError::WriteFailed)
-        }
+        self.defaults.setBool_forKey(value, &key);
+        self.defaults
+            .synchronize()
+            .then_some(())
+            .ok_or(OutputPreferenceError::WriteFailed)
     }
 }
 

@@ -7,7 +7,7 @@ case "$MODE" in
   *) echo "Usage: $0 [--build-only|--preflight|--run]" >&2; exit 2 ;;
 esac
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
-  echo "Requires Apple Silicon macOS 13+" >&2
+  echo "Requires Apple Silicon macOS 15+" >&2
   exit 2
 fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,13 +28,13 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>InsertionFixture</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
-<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-xcrun clang -target arm64-apple-macosx13.0 -fobjc-arc \
+xcrun clang -target arm64-apple-macosx15.0 -fobjc-arc \
   -c tests/gui/clipboard.m -o "$OUT/clipboard.o"
-xcrun swiftc -swift-version 5 -target arm64-apple-macosx13.0 \
+xcrun swiftc -swift-version 5 -target arm64-apple-macosx15.0 \
   -module-cache-path "$OUT/swift-module-cache" \
   -import-objc-header tests/gui/insertion_bridge.h tests/gui/main.swift \
   "$TARGET_DIR/debug/examples/libinsertion_bridge.a" "$OUT/clipboard.o" \

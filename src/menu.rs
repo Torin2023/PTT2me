@@ -7,16 +7,17 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
+use objc2::MainThreadMarker;
 use objc2::{
-    declare_class, msg_send, msg_send_id, mutability, rc::Retained, runtime::AnyClass,
-    runtime::AnyObject, sel, ClassType, DeclaredClass,
+    define_class, msg_send, rc::Retained, runtime::AnyClass, runtime::AnyObject, sel, DefinedClass,
+    MainThreadOnly,
 };
 use objc2_app_kit::{
     NSColor, NSControlStateValueOff, NSControlStateValueOn, NSImage, NSImageSymbolConfiguration,
     NSMenu, NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusBarButton, NSStatusItem,
     NSVariableStatusItemLength,
 };
-use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
 
 use crate::asr::AsrProfile;
 use crate::asr_preferences::AsrPreferenceSnapshot;
@@ -559,26 +560,20 @@ impl MenuCommandPublisher {
     }
 }
 
-declare_class!(
-    struct MenuTarget;
-
+define_class!(
     // SAFETY: NSObject has no subclassing requirements, and this target is
     // created, retained, invoked, and destroyed exclusively on AppKit's main
     // thread.
-    unsafe impl ClassType for MenuTarget {
-        type Super = NSObject;
-        type Mutability = mutability::MainThreadOnly;
-        const NAME: &'static str = "PTT2meMenuTarget";
-    }
-
-    impl DeclaredClass for MenuTarget {
-        type Ivars = MenuTargetIvars;
-    }
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "PTT2meMenuTarget"]
+    #[ivars = MenuTargetIvars]
+    struct MenuTarget;
 
     unsafe impl NSObjectProtocol for MenuTarget {}
 
     unsafe impl NSMenuDelegate for MenuTarget {
-        #[method(menuWillOpen:)]
+        #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, _menu: &NSMenu) {
             self.ivars().publisher.notifier.send(&self.ivars().action_sender, MenuAction::RefreshPermissions);
         }
@@ -586,23 +581,23 @@ declare_class!(
 
     // SAFETY: `quit:` has the Cocoa action signature `(id) -> void` and is
     // invoked by AppKit on the main thread.
-    unsafe impl MenuTarget {
-        #[method(openProjectWebsite:)]
+    impl MenuTarget {
+        #[unsafe(method(openProjectWebsite:))]
         fn open_project_website(&self, _sender: &AnyObject) {
             about::open_link(about::WEBSITE_URL);
         }
 
-        #[method(showProjectHelp:)]
+        #[unsafe(method(showProjectHelp:))]
         fn show_project_help(&self, _sender: &AnyObject) {
             about::show_help(main_thread_marker(), &self.ivars().help_window);
         }
 
-        #[method(quit:)]
+        #[unsafe(method(quit:))]
         fn quit(&self, _sender: &AnyObject) {
             self.ivars().publisher.notifier.send(&self.ivars().action_sender, MenuAction::Quit);
         }
 
-        #[method(performStatusAction:)]
+        #[unsafe(method(performStatusAction:))]
         fn perform_status_action(&self, _sender: &AnyObject) {
             let action = match self.ivars().status_action.get() {
                 Some(StatusActionKind::Permission(permission)) => {
@@ -620,7 +615,7 @@ declare_class!(
             self.ivars().publisher.notifier.send(&self.ivars().action_sender, action);
         }
 
-        #[method(performUpdaterAction:)]
+        #[unsafe(method(performUpdaterAction:))]
         fn perform_updater_action(&self, _sender: &AnyObject) {
             let Some(action) = self.ivars().updater_action.get() else {
                 return;
@@ -628,17 +623,17 @@ declare_class!(
             self.ivars().publisher.notifier.send(&self.ivars().updater_action_sender, action);
         }
 
-        #[method(assignTrigger:)]
+        #[unsafe(method(assignTrigger:))]
         fn assign_trigger(&self, _sender: &AnyObject) {
             self.ivars().publisher.begin_assignment();
         }
 
-        #[method(resetTrigger:)]
+        #[unsafe(method(resetTrigger:))]
         fn reset_trigger(&self, _sender: &AnyObject) {
             self.ivars().publisher.send(MenuCommand::ResetTrigger);
         }
 
-        #[method(selectThreshold:)]
+        #[unsafe(method(selectThreshold:))]
         fn select_threshold(&self, sender: &AnyObject) {
             let tag: isize = unsafe { msg_send![sender, tag] };
             let Ok(milliseconds) = u64::try_from(tag) else {
@@ -652,7 +647,7 @@ declare_class!(
                 .send(MenuCommand::SetThreshold(threshold));
         }
 
-        #[method(toggleTrailingSpace:)]
+        #[unsafe(method(toggleTrailingSpace:))]
         fn toggle_trailing_space(&self, _sender: &AnyObject) {
             let (selected, command) =
                 toggled_append_space(self.ivars().append_space.get());
@@ -660,7 +655,7 @@ declare_class!(
             self.ivars().publisher.send(command);
         }
 
-        #[method(selectClipboardRestoreDelay:)]
+        #[unsafe(method(selectClipboardRestoreDelay:))]
         fn select_clipboard_restore_delay(&self, sender: &AnyObject) {
             let tag: isize = unsafe { msg_send![sender, tag] };
             if let Some(delay) = ClipboardRestoreDelay::from_millis(tag) {
@@ -668,7 +663,7 @@ declare_class!(
             }
         }
 
-        #[method(selectAsrProfile:)]
+        #[unsafe(method(selectAsrProfile:))]
         fn select_asr_profile(&self, sender: &AnyObject) {
             let tag: isize = unsafe { msg_send![sender, tag] };
             if let Some(command) = profile_command_for_tag(tag) {
@@ -695,7 +690,7 @@ impl MenuTarget {
             updater_action: Cell::new(None),
             append_space: Cell::new(append_space),
         });
-        unsafe { msg_send_id![super(this), init] }
+        unsafe { msg_send![super(this), init] }
     }
 }
 
@@ -784,11 +779,9 @@ impl MenuBar {
             updater_action_sender,
             append_space,
         );
-        let menu = unsafe { NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("PTT2me")) };
-        unsafe {
-            menu.setAutoenablesItems(false);
-            menu.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*target)));
-        };
+        let menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("PTT2me"));
+        menu.setAutoenablesItems(false);
+        menu.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*target)));
 
         let mut status_row = None;
         let mut status_action_row = None;
@@ -805,7 +798,7 @@ impl MenuBar {
             match entry {
                 MenuEntry::Status => {
                     let item = menu_item(mtm, "● Подготовка модели…", None);
-                    unsafe { item.setEnabled(false) };
+                    item.setEnabled(false);
                     menu.addItem(&item);
                     status_row = Some(item);
                 }
@@ -837,13 +830,14 @@ impl MenuBar {
                 }
                 MenuEntry::Trigger => {
                     let parent = menu_item(mtm, "Клавиша активации", None);
-                    let submenu = unsafe {
-                        NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Клавиша активации"))
-                    };
-                    unsafe { submenu.setAutoenablesItems(false) };
+                    let submenu = NSMenu::initWithTitle(
+                        mtm.alloc(),
+                        &NSString::from_str("Клавиша активации"),
+                    );
+                    submenu.setAutoenablesItems(false);
 
                     let current = menu_item(mtm, "", None);
-                    unsafe { current.setEnabled(false) };
+                    current.setEnabled(false);
                     submenu.addItem(&current);
 
                     let assign = menu_item(mtm, "Назначить…", Some(sel!(assignTrigger:)));
@@ -866,10 +860,9 @@ impl MenuBar {
                 }
                 MenuEntry::Threshold => {
                     let parent = menu_item(mtm, "Порог удержания", None);
-                    let submenu = unsafe {
-                        NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Порог удержания"))
-                    };
-                    unsafe { submenu.setAutoenablesItems(false) };
+                    let submenu =
+                        NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Порог удержания"));
+                    submenu.setAutoenablesItems(false);
 
                     for threshold in HoldThreshold::OPTIONS {
                         let item = menu_item(
@@ -902,11 +895,10 @@ impl MenuBar {
                 MenuEntry::ClipboardRestoreDelay => {
                     let title = "Восстановление буфера";
                     let parent = menu_item(mtm, title, None);
-                    let submenu =
-                        unsafe { NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title)) };
-                    unsafe { submenu.setAutoenablesItems(false) };
+                    let submenu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title));
+                    submenu.setAutoenablesItems(false);
                     let hint = menu_item(mtm, "Если вставку не удалось подтвердить", None);
-                    unsafe { hint.setEnabled(false) };
+                    hint.setEnabled(false);
                     submenu.addItem(&hint);
                     for delay in ClipboardRestoreDelay::OPTIONS {
                         let item = menu_item(
@@ -927,12 +919,11 @@ impl MenuBar {
                 }
                 MenuEntry::AsrProfile => {
                     let parent = menu_item(mtm, "Распознавание", None);
-                    let submenu = unsafe {
-                        NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Распознавание"))
-                    };
-                    unsafe { submenu.setAutoenablesItems(false) };
+                    let submenu =
+                        NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Распознавание"));
+                    submenu.setAutoenablesItems(false);
                     let active = menu_item(mtm, "", None);
-                    unsafe { active.setEnabled(false) };
+                    active.setEnabled(false);
                     submenu.addItem(&active);
                     asr_profile_active_row = Some(active);
                     for (index, profile) in AsrProfile::OPTIONS.into_iter().enumerate() {
@@ -950,7 +941,7 @@ impl MenuBar {
                         asr_profile_rows.push(item);
                     }
                     let notice = menu_item(mtm, "", None);
-                    unsafe { notice.setEnabled(false) };
+                    notice.setEnabled(false);
                     submenu.addItem(&notice);
                     asr_profile_notice_row = Some(notice);
                     parent.setSubmenu(Some(&submenu));
@@ -968,17 +959,13 @@ impl MenuBar {
             }
         }
 
-        let status_bar = unsafe { NSStatusBar::systemStatusBar() };
-        let status_item = unsafe { status_bar.statusItemWithLength(NSVariableStatusItemLength) };
-        let button = unsafe {
-            status_item
-                .button(mtm)
-                .expect("AppKit must provide a status item button")
-        };
-        unsafe {
-            button.setTitle(&NSString::from_str(""));
-            status_item.setMenu(Some(&menu));
-        }
+        let status_bar = NSStatusBar::systemStatusBar();
+        let status_item = status_bar.statusItemWithLength(NSVariableStatusItemLength);
+        let button = status_item
+            .button(mtm)
+            .expect("AppKit must provide a status item button");
+        button.setTitle(&NSString::from_str(""));
+        status_item.setMenu(Some(&menu));
 
         let mut menu_bar = Self {
             _status_bar: status_bar,
@@ -1038,16 +1025,14 @@ impl MenuBar {
             .dictation
             .clone_from(&projection.title);
         self.refresh_status_line();
-        unsafe {
-            self.status_action_row
-                .setTitle(&NSString::from_str(status_action.title));
-            self.status_action_row.setHidden(!status_action.visible);
-            self.status_action_row.setEnabled(status_action.enabled);
-        }
+        self.status_action_row
+            .setTitle(&NSString::from_str(status_action.title));
+        self.status_action_row.setHidden(!status_action.visible);
+        self.status_action_row.setEnabled(status_action.enabled);
         self._target.ivars().status_action.set(status_action.kind);
 
         if let Some(image) = system_symbol(&projection) {
-            unsafe { self.button.setImage(Some(&image)) };
+            self.button.setImage(Some(&image));
         }
 
         if self.pulse_active != projection.pulse {
@@ -1064,7 +1049,7 @@ impl MenuBar {
 
     fn refresh_status_line(&self) {
         let title = self.status_line.borrow().title();
-        unsafe { self.status_row.setTitle(&NSString::from_str(&title)) };
+        self.status_row.setTitle(&NSString::from_str(&title));
     }
 
     pub(crate) fn render_updater(
@@ -1078,49 +1063,41 @@ impl MenuBar {
         let show_version_check = projection.shows_check_in_version_menu();
         self.status_line.borrow_mut().update = projection.information_title;
         self.refresh_status_line();
-        unsafe {
-            self.updater_action_row
-                .setTitle(&NSString::from_str(&projection.action_title));
-            self.updater_action_row.setHidden(!show_main_action);
-            self.updater_action_row
-                .setEnabled(show_main_action && projection.action_enabled);
-            self.updater_check_row.setHidden(!show_version_check);
-            self.updater_check_row
-                .setEnabled(show_version_check && projection.action_enabled);
-        }
+        self.updater_action_row
+            .setTitle(&NSString::from_str(&projection.action_title));
+        self.updater_action_row.setHidden(!show_main_action);
+        self.updater_action_row
+            .setEnabled(show_main_action && projection.action_enabled);
+        self.updater_check_row.setHidden(!show_version_check);
+        self.updater_check_row
+            .setEnabled(show_version_check && projection.action_enabled);
         self._target.ivars().updater_action.set(projection.action);
     }
 
     pub fn render_preferences(&mut self, preferences: Preferences) {
         let _mtm = main_thread_marker();
         let projection = PreferenceProjection::from(preferences);
-        unsafe {
-            self.current_trigger_row
-                .setTitle(&NSString::from_str(&format!(
-                    "Текущая: {}",
-                    projection.trigger_title
-                )));
-        }
+        self.current_trigger_row
+            .setTitle(&NSString::from_str(&format!(
+                "Текущая: {}",
+                projection.trigger_title
+            )));
         for (row, selected) in self.threshold_rows.iter().zip(projection.threshold_states) {
-            unsafe {
-                row.setState(if selected {
-                    NSControlStateValueOn
-                } else {
-                    NSControlStateValueOff
-                });
-            }
-        }
-    }
-
-    pub fn render_append_space(&self, append_space: bool) {
-        self._target.ivars().append_space.set(append_space);
-        unsafe {
-            self.trailing_space_row.setState(if append_space {
+            row.setState(if selected {
                 NSControlStateValueOn
             } else {
                 NSControlStateValueOff
             });
         }
+    }
+
+    pub fn render_append_space(&self, append_space: bool) {
+        self._target.ivars().append_space.set(append_space);
+        self.trailing_space_row.setState(if append_space {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
     }
 
     pub(crate) fn render_clipboard_restore_delay(&self, delay: ClipboardRestoreDelay) {
@@ -1129,32 +1106,26 @@ impl MenuBar {
             .iter()
             .zip(ClipboardRestoreDelay::OPTIONS)
         {
-            unsafe {
-                row.setState(if option == delay {
-                    NSControlStateValueOn
-                } else {
-                    NSControlStateValueOff
-                });
-            }
+            row.setState(if option == delay {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
         }
     }
 
     pub(crate) fn render_asr_profile(&self, snapshot: AsrPreferenceSnapshot) {
         let projection = AsrProfileMenuProjection::from_snapshot(snapshot);
-        unsafe {
-            self.asr_profile_active_row
-                .setTitle(&NSString::from_str(&projection.active_title));
-            self.asr_profile_notice_row
-                .setTitle(&NSString::from_str(&projection.notice_title));
-        }
+        self.asr_profile_active_row
+            .setTitle(&NSString::from_str(&projection.active_title));
+        self.asr_profile_notice_row
+            .setTitle(&NSString::from_str(&projection.notice_title));
         for (row, selected) in self.asr_profile_rows.iter().zip(projection.selected) {
-            unsafe {
-                row.setState(if selected {
-                    NSControlStateValueOn
-                } else {
-                    NSControlStateValueOff
-                });
-            }
+            row.setState(if selected {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
         }
     }
 
@@ -1186,36 +1157,34 @@ pub fn check_about_submenu_on_main_thread() {
         false,
     );
     let (version, check) = about::version_item(mtm, &target);
-    unsafe {
-        assert_eq!(
-            version.title().to_string(),
-            concat!("PTT2me ", env!("CARGO_PKG_VERSION"))
-        );
-        assert!(version.isEnabled());
-        let submenu = version.submenu().expect("version must open a submenu");
-        assert_eq!(submenu.numberOfItems(), 3);
-        assert_eq!(
-            &*submenu.itemAtIndex(2).unwrap() as *const _,
-            &*check as *const _
-        );
-        assert_eq!(check.title().to_string(), CHECK_FOR_UPDATES_TITLE);
-        assert_eq!(check.action(), Some(sel!(performUpdaterAction:)));
-        assert!(check.target().is_some());
-        assert!(check.isHidden());
-        assert!(!check.isEnabled());
-        for (index, (title, action)) in [
-            ("Сайт PTT2me", sel!(openProjectWebsite:)),
-            ("Справка…", sel!(showProjectHelp:)),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let item = submenu.itemAtIndex(index as isize).unwrap();
-            assert_eq!(item.title().to_string(), title);
-            assert_eq!(item.action(), Some(action));
-            assert!(item.isEnabled());
-            assert!(item.target().is_some());
-        }
+    assert_eq!(
+        version.title().to_string(),
+        concat!("PTT2me ", env!("CARGO_PKG_VERSION"))
+    );
+    assert!(version.isEnabled());
+    let submenu = version.submenu().expect("version must open a submenu");
+    assert_eq!(submenu.numberOfItems(), 3);
+    assert_eq!(
+        &*submenu.itemAtIndex(2).unwrap() as *const _,
+        &*check as *const _
+    );
+    assert_eq!(check.title().to_string(), CHECK_FOR_UPDATES_TITLE);
+    assert_eq!(check.action(), Some(sel!(performUpdaterAction:)));
+    assert!(check.target().is_some());
+    assert!(check.isHidden());
+    assert!(!check.isEnabled());
+    for (index, (title, action)) in [
+        ("Сайт PTT2me", sel!(openProjectWebsite:)),
+        ("Справка…", sel!(showProjectHelp:)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let item = submenu.itemAtIndex(index as isize).unwrap();
+        assert_eq!(item.title().to_string(), title);
+        assert_eq!(item.action(), Some(action));
+        assert!(item.isEnabled());
+        assert!(item.target().is_some());
     }
 }
 
@@ -1250,24 +1219,22 @@ fn menu_item(
 fn system_symbol(projection: &MenuProjection) -> Option<Retained<NSImage>> {
     let name = NSString::from_str(projection.symbol);
     let description = NSString::from_str(&projection.title);
-    let image = unsafe {
-        NSImage::imageWithSystemSymbolName_accessibilityDescription(&name, Some(&description))
-    }?;
+    let image =
+        NSImage::imageWithSystemSymbolName_accessibilityDescription(&name, Some(&description))?;
 
     match symbol_style(projection) {
         SymbolStyle::Template => {
-            unsafe { image.setTemplate(true) };
+            image.setTemplate(true);
             Some(image)
         }
         SymbolStyle::HierarchicalRed => {
-            let configuration = unsafe {
-                NSImageSymbolConfiguration::configurationWithHierarchicalColor(
-                    &NSColor::systemRedColor(),
-                )
-            };
-            let image =
-                unsafe { image.imageWithSymbolConfiguration(&configuration) }.unwrap_or(image);
-            unsafe { image.setTemplate(false) };
+            let configuration = NSImageSymbolConfiguration::configurationWithHierarchicalColor(
+                &NSColor::systemRedColor(),
+            );
+            let image = image
+                .imageWithSymbolConfiguration(&configuration)
+                .unwrap_or(image);
+            image.setTemplate(false);
             Some(image)
         }
     }
@@ -1290,20 +1257,20 @@ fn set_recognition_pulse(button: &NSStatusBarButton, enabled: bool) {
         return;
     }
 
-    let Some(animation_class) = AnyClass::get("CABasicAnimation") else {
+    let Some(animation_class) = AnyClass::get(c"CABasicAnimation") else {
         return;
     };
-    let Some(number_class) = AnyClass::get("NSNumber") else {
+    let Some(number_class) = AnyClass::get(c"NSNumber") else {
         return;
     };
 
     let key_path = NSString::from_str("opacity");
     let animation: Retained<AnyObject> =
-        unsafe { msg_send_id![animation_class, animationWithKeyPath: &*key_path] };
+        unsafe { msg_send![animation_class, animationWithKeyPath: &*key_path] };
     let from_value: Retained<AnyObject> =
-        unsafe { msg_send_id![number_class, numberWithDouble: 1.0f64] };
+        unsafe { msg_send![number_class, numberWithDouble: 1.0f64] };
     let to_value: Retained<AnyObject> =
-        unsafe { msg_send_id![number_class, numberWithDouble: 0.35f64] };
+        unsafe { msg_send![number_class, numberWithDouble: 0.35f64] };
 
     unsafe {
         let _: () = msg_send![&*animation, setFromValue: &*from_value];
