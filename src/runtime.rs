@@ -1,3 +1,5 @@
+mod recovery;
+use recovery::AsrRecovery;
 mod recognition;
 use recognition::RecognitionRuntime;
 mod capture;
@@ -947,41 +949,6 @@ impl HotkeyPreflight {
     }
 }
 
-#[derive(Default)]
-struct AsrRecovery {
-    paths: Option<ModelPaths>,
-    attempted: bool,
-    unavailable: bool,
-}
-
-impl AsrRecovery {
-    fn failure(&mut self) -> Option<ModelPaths> {
-        if self.attempted || self.unavailable {
-            self.unavailable = true;
-            return None;
-        }
-        self.attempted = true;
-        let paths = self.paths.clone();
-        self.unavailable = paths.is_none();
-        paths
-    }
-
-    fn retry(&mut self) -> Option<ModelPaths> {
-        if !self.unavailable {
-            return None;
-        }
-        let paths = self.paths.clone()?;
-        self.unavailable = false;
-        self.attempted = true;
-        Some(paths)
-    }
-
-    fn loaded(&mut self) {
-        self.attempted = false;
-        self.unavailable = false;
-    }
-}
-
 const ASR_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
@@ -1387,50 +1354,6 @@ impl Runtime {
             9 => self.drain_audio_preparation(),
             10 => self.drain_asr_result(),
             _ => unreachable!(),
-        }
-    }
-
-    fn handle_asr_error(&mut self, error: AsrTaskError) {
-        tracing::error!(error_category = "asr_worker", error = ?error);
-        self.recognition.invalidate(&self.run_loop);
-        cancel_timer(&self.run_loop, &mut self.error_timer);
-        self.dispatch(AppEvent::AsrUnavailable);
-        if let Some(paths) = self.asr_recovery.failure() {
-            self.reload_asr(paths);
-        } else if !self.recognition.task.retry_ready() {
-            self.dispatch(AppEvent::AsrCleanupPending);
-        }
-    }
-
-    fn reload_asr(&mut self, paths: ModelPaths) {
-        if self.asr_shutdown.started.is_some() {
-            return;
-        }
-        self.dispatch(AppEvent::AsrRecoveryStarted);
-        if let Err(error) = self.recognition.send(
-            AsrCommand::Load(paths),
-            performance_diagnostics::ASR_WORKER_LOAD,
-        ) {
-            tracing::error!(error_category = "asr_reload", error = ?error);
-            self.asr_recovery.unavailable = true;
-            self.dispatch(if self.recognition.task.retry_ready() {
-                AppEvent::AsrUnavailable
-            } else {
-                AppEvent::AsrCleanupPending
-            });
-        }
-    }
-
-    fn retry_asr(&mut self) {
-        if self.controller.status() != &AppStatus::AsrUnavailable {
-            return;
-        }
-        if self.recognition.task.prepare_explicit_retry() {
-            if let Some(paths) = self.asr_recovery.retry() {
-                self.reload_asr(paths);
-            }
-        } else {
-            self.dispatch(AppEvent::AsrCleanupPending);
         }
     }
 
