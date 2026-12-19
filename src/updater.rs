@@ -1565,7 +1565,9 @@ impl HttpsUpdateFetch {
         let connect = Duration::from_secs(UPDATE_CONNECT_TIMEOUT_SECONDS);
         let tls = TlsConfig::builder()
             .root_certs(roots)
-            .unversioned_rustls_crypto_provider(rustls::crypto::ring::default_provider().into())
+            .unversioned_rustls_crypto_provider(
+                rustls::crypto::aws_lc_rs::default_provider().into(),
+            )
             .build();
         let mut config = ureq::Agent::config_builder()
             .tls_config(tls)

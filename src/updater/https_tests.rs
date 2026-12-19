@@ -121,10 +121,13 @@ fn test_tls() -> TestTls {
             ureq::tls::Certificate::from_der(cert("ca.der").as_ref()).to_owned()
         ]);
     let key = PrivateKeyDer::try_from(std::fs::read(dir.join("leaf-key.der")).unwrap()).unwrap();
-    let server = ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert("leaf.der")], key)
-        .unwrap();
+    let server =
+        ServerConfig::builder_with_provider(rustls::crypto::aws_lc_rs::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert("leaf.der")], key)
+            .unwrap();
     TestTls {
         server: Arc::new(server),
         roots,
