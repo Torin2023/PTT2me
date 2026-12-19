@@ -48,24 +48,26 @@ test("explains installation, macOS permission prompts and the old-version update
   for (const text of [/микрофону/, /мониторинг ввода/, /универсальный доступ/]) {
     assert.match(html, text);
   }
-  assert.match(html, /«Открыть всё равно»/);
+  assert.match(html, /«Всё равно открыть»/);
   assert.match(html, /Разрешите запуск только PTT2me\. Отключать защиту macOS не нужно/);
   assert.match(html, /«Проверить обновления»/);
   assert.match(html, /«Скачать обновление…»/);
   assert.match(html, /«Открыть DMG и выйти…»/);
   assert.match(html, /После запуска выдайте разрешения заново/);
   assert.match(html, /Если у вас версия 1\.0\.5, 1\.1\.0 или 1\.1\.1/);
-  assert.match(html, /скачайте 2\.0\.3 по прямой ссылке/);
+  assert.match(html, /скачайте полную сборку 2\.0\.3/);
   assert.match(html, /Встроенное обновление в этих версиях не сработает/);
 });
 
 test("keeps technical details off the product page and links to the published reference", async () => {
   const html = await renderHome();
+  const withoutInstall = html.replace(/<section[^>]*id="install"[\s\S]*?<\/section>/, "");
+  assert.doesNotMatch(withoutInstall, /Developer ID/);
   assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/tag\/v2\.0\.3/);
   assert.match(html, /https:\/\/github\.com\/Torin2023\/PTT2me\/blob\/main\/README\.md/);
   assert.doesNotMatch(
     html,
-    /SHA-256|RNN-T|contenteditable|Command-V|Developer ID|tccutil|PermissionsResetForBuild|~\/Library\//i,
+    /SHA-256|RNN-T|contenteditable|Command-V|tccutil|PermissionsResetForBuild|~\/Library\//i,
   );
   assert.doesNotMatch(html, /releases\/download\/v2\.0\.3\/[^"']+\.sha256/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);
@@ -138,8 +140,30 @@ test("announces the version submenu and offline help in both themes", async () =
     assert.match(guide, /Нажмите на строку с названием и версией/);
     assert.match(guide, /Справка….*Интернет не нужен/);
     const downloadLinks = [...html.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]);
-    assert.equal(downloadLinks.length, 4);
+    assert.equal(downloadLinks.length, 1);
     for (const url of downloadLinks) assert.match(url, download);
     assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/v2\.0\.[012]\b/);
+  }
+});
+
+test("puts first-launch instructions before the only download in both themes", async () => {
+  for (const path of ["/", "/new/"]) {
+    const response = await renderWorker(root, path);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    const install = html.match(/<section[^>]*id="install"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.match(install, download);
+    const beforeDownload = install.slice(0, install.search(download));
+    for (const phrase of [
+      "macOS заблокирует первую попытку запуска.",
+      "Developer ID",
+      "«Всё равно открыть»",
+      "PTT2me сама запросит разрешения",
+      "При дальнейшем использовании больше ничего настраивать не потребуется.",
+    ]) {
+      assert.ok(beforeDownload.includes(phrase), `${path}: missing before download: ${phrase}`);
+    }
+    assert.match(html, /class="button button-small" href="#install">Скачать/);
+    assert.match(html, /class="button" href="#install">Установка и скачивание/);
   }
 });
