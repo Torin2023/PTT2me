@@ -1543,13 +1543,17 @@ impl Default for HttpsUpdateFetch {
 
 impl HttpsUpdateFetch {
     pub fn new() -> Self {
-        let agent = ureq::AgentBuilder::new()
+        Self {
+            agent: Self::agent_builder().build(),
+        }
+    }
+
+    fn agent_builder() -> ureq::AgentBuilder {
+        ureq::AgentBuilder::new()
             .https_only(true)
             .timeout_connect(Duration::from_secs(UPDATE_CONNECT_TIMEOUT_SECONDS))
             .timeout_read(Duration::from_secs(UPDATE_READ_TIMEOUT_SECONDS))
             .redirects(UPDATE_MAX_REDIRECTS)
-            .build();
-        Self { agent }
     }
 
     fn response(&self, url: &str) -> Result<(ureq::Response, Instant), UpdateFailure> {
@@ -1987,3 +1991,7 @@ fn ensure_background_thread() -> Result<(), UpdateFailure> {
 #[cfg(test)]
 #[path = "updater/reducer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "updater/https_tests.rs"]
+mod https_tests;

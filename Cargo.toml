@@ -36,6 +36,7 @@ tracing-oslog = "0.3"
 ureq = "2.12"
 
 [dev-dependencies]
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile = "3"
 
 [features]
