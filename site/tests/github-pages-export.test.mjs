@@ -155,7 +155,12 @@ test("exports a deployable static site without the server bundle", async () => {
       assert.match(page, /Справка….*Интернет не нужен/);
       assert.match(page, /Проверка обновлений в подменю версии/);
       const expected = "https://github.com/Torin2023/PTT2me/releases/download/v2.0.3/PTT2me-2.0.3-full-macos-arm64.dmg";
-      assert.deepEqual([...page.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]), Array(4).fill(expected));
+      assert.deepEqual([...page.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]), [expected]);
+      const install = page.match(/<section[^>]*id="install"[\s\S]*?<\/section>/)?.[0] ?? "";
+      assert.ok(install.includes(expected), "the only download belongs to the installation section");
+      assert.ok(install.indexOf("macOS заблокирует первую попытку запуска.") >= 0);
+      assert.ok(install.indexOf("При дальнейшем использовании больше ничего настраивать не потребуется.") < install.indexOf(expected));
+      assert.match(install, /При дальнейшем использовании больше ничего настраивать не потребуется\./);
       const copy = page.match(/<div class="hero-copy">([\s\S]*?)<div class="hero-actions">/)?.[1] ?? "";
       const privacy = copy.match(/<p class="hero-privacy">([\s\S]*?)<\/p>/)?.[1] ?? "";
       assert.match(privacy, /<strong>Диктовка работает без интернета после установки\.<\/strong>/);

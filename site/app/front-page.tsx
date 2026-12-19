@@ -43,7 +43,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
             <a href="#new">Что нового</a>
             <a href="#install">Установка</a>
             <a href="#updates">Обновление</a>
-            <a className="button button-small" href={DOWNLOAD_URL}>
+            <a className="button button-small" href="#install">
               Скачать
             </a>
           </nav>
@@ -80,12 +80,8 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
             </span>
           </p>
           <div className="hero-actions">
-            <a className="button" href={DOWNLOAD_URL}>
-              Скачать PTT2me 2.0.3
-              <span aria-hidden="true">↘</span>
-            </a>
-            <a className="text-link" href="#install">
-              Как установить
+            <a className="button" href="#install">
+              Установка и скачивание
               <span aria-hidden="true">↓</span>
             </a>
           </div>
@@ -231,34 +227,54 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
         </div>
       </section>
 
-      <section className="section install" id="install">
+      <section className="section install" id="install" aria-labelledby="install-title">
         <div className="install-copy">
           <p className="eyebrow">Первый запуск</p>
-          <h2>Установите PTT2me</h2>
+          <h2 id="install-title">Установите PTT2me</h2>
           <p>Для Mac с чипом Apple (M1 и новее) и macOS 13 Ventura или новее.</p>
+          <p>
+            <strong>macOS заблокирует первую попытку запуска.</strong>{" "}
+            У Preview-версии нет подписи Developer ID, поэтому macOS не сможет
+            проверить разработчика. Разрешите запуск только PTT2me.
+            Отключать защиту macOS не нужно.
+          </p>
+        </div>
+        <div>
+          <ol>
+            <li>
+              <span aria-hidden="true">1</span>
+              <p>Откройте скачанный DMG и перетащите PTT2me в «Программы». Модель распознавания уже в комплекте.</p>
+            </li>
+            <li>
+              <span aria-hidden="true">2</span>
+              <p>
+                Запустите PTT2me из «Программ» и закройте предупреждение.
+                Откройте «Системные настройки» → «Конфиденциальность и безопасность» →
+                «Безопасность». Рядом с сообщением о блокировке PTT2me нажмите
+                «Всё равно открыть» и подтвердите запуск.{" "}
+                <a href="https://support.apple.com/ru-ru/102445"><u>Инструкция Apple</u></a>.
+              </p>
+            </li>
+            <li>
+              <span aria-hidden="true">3</span>
+              <p>
+                PTT2me сама запросит разрешения и подскажет, где их включить:
+                доступ к микрофону для записи голоса, мониторинг ввода для работы
+                клавиши диктовки в других приложениях и универсальный доступ
+                для вставки распознанного текста. Если macOS попросит перезапустить
+                PTT2me, сделайте это.
+              </p>
+            </li>
+          </ol>
+          <p>
+            Когда в меню PTT2me появится статус «Готово», можно диктовать.
+            При дальнейшем использовании больше ничего настраивать не потребуется.
+          </p>
           <a className="button" href={DOWNLOAD_URL}>
             Скачать PTT2me 2.0.3
             <span aria-hidden="true">↘</span>
           </a>
         </div>
-        <ol>
-          <li>
-            <span>1</span>
-            <p>Откройте скачанный DMG и перетащите PTT2me в «Программы».</p>
-          </li>
-          <li>
-            <span>2</span>
-            <p>Запустите PTT2me из «Программ». Значок появится в строке меню.</p>
-          </li>
-          <li>
-            <span>3</span>
-            <p>
-              Разрешите доступ к микрофону для записи, мониторинг ввода для
-              клавиши диктовки и универсальный доступ для вставки текста.
-              PTT2me подскажет, какие настройки открыть.
-            </p>
-          </li>
-        </ol>
       </section>
 
       <section className="section updates-section" aria-labelledby="support">
@@ -270,10 +286,10 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <article>
             <h3>macOS не открывает PTT2me</h3>
             <p>
-              Это предварительная версия. Если вы скачали её по ссылке выше,
-              после попытки запуска откройте «Настройки системы» →
-              «Конфиденциальность и безопасность» → «Открыть всё равно».
-              Разрешите запуск только PTT2me. Отключать защиту macOS не нужно.
+              Если macOS не может проверить разработчика, следуйте{" "}
+              <a href="#install"><u>инструкции по первому запуску</u></a>.
+              Если предупреждение говорит, что приложение повреждено или может
+              навредить Mac, не открывайте его.
             </p>
           </article>
           <article>
@@ -308,7 +324,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           </ol>
           <p className="update-legacy">
             Если у вас версия 1.0.5, 1.1.0 или 1.1.1,{" "}
-            <a href={DOWNLOAD_URL}>скачайте 2.0.3 по прямой ссылке</a> и замените приложение
+            <a href="#install">скачайте полную сборку 2.0.3</a> и замените приложение
             в «Программах». Встроенное обновление в этих версиях не сработает.
           </p>
         </div>
