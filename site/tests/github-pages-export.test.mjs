@@ -132,26 +132,25 @@ test("exports a deployable static site without the server bundle", async () => {
     });
 
     const html = await readFile(join(outputDirectory, "index.html"), "utf8");
-    assert.match(html, /Preview 2\.0\.3/);
-    assert.match(html, /\/PTT2me\/_next\/static\//);
-    assert.doesNotMatch(html, /<script\b/i);
-    assert.doesNotMatch(html, /rel="modulepreload"/i);
-    assert.doesNotMatch(html, /rel="preload"[^>]*as="script"/i);
-    assert.doesNotMatch(html, /http:\/\/localhost/);
-    assert.doesNotMatch(html, /\/\.vinext\/fonts\//);
-    assert.doesNotMatch(html, /\/(?:private|Users|home)\/[^"'()\s]+/);
-    const head = html.match(/<head>([\s\S]*?)<\/head>/i)?.[1] ?? "";
-    assert.match(head, /<title>PTT2me — локальная диктовка для macOS<\/title>/);
-    assert.match(head, /<meta name="description"/);
-    assert.match(head, /<meta property="og:title"/);
-    assert.match(head, /<meta name="twitter:card"/);
-    assert.match(head, /<link[^>]*rel="icon"/);
-    assert.doesNotMatch(html, /\bid="S:\d+"/i);
-    assert.doesNotMatch(html, /\bid="B:\d+"/i);
-    assert.doesNotMatch(html, /data-vinext-streamed-icon/i);
-
     const light = await readFile(join(outputDirectory, "new", "index.html"), "utf8");
     for (const page of [html, light]) {
+      assert.match(page, /Preview 2\.0\.3/);
+      assert.match(page, /\/PTT2me\/_next\/static\//);
+      assert.doesNotMatch(page, /<script\b/i);
+      assert.doesNotMatch(page, /rel="modulepreload"/i);
+      assert.doesNotMatch(page, /rel="preload"[^>]*as="script"/i);
+      assert.doesNotMatch(page, /http:\/\/localhost/);
+      assert.doesNotMatch(page, /\/\.vinext\/fonts\//);
+      assert.doesNotMatch(page, /\/(?:private|Users|home)\/[^"'()\s]+/);
+      const head = page.match(/<head>([\s\S]*?)<\/head>/i)?.[1] ?? "";
+      assert.match(head, /<title>PTT2me — локальная диктовка для macOS<\/title>/);
+      assert.match(head, /<meta name="description"/);
+      assert.match(head, /<meta property="og:title"/);
+      assert.match(head, /<meta name="twitter:card"/);
+      assert.match(head, /<link[^>]*rel="icon"/);
+      assert.doesNotMatch(page, /\bid="S:\d+"/i);
+      assert.doesNotMatch(page, /\bid="B:\d+"/i);
+      assert.doesNotMatch(page, /data-vinext-streamed-icon/i);
       assert.match(page, /Справка….*Интернет не нужен/);
       assert.match(page, /Проверка обновлений в подменю версии/);
       const expected = "https://github.com/Torin2023/PTT2me/releases/download/v2.0.3/PTT2me-2.0.3-full-macos-arm64.dmg";
@@ -185,14 +184,18 @@ test("exports a deployable static site without the server bundle", async () => {
     assert.match(light, /Говорите,<br\/?><span>а не печатайте\.<\/span>/);
     assert.match(light, /<summary>Другой пример<\/summary>/);
     assert.match(light, /GigaAM v4/);
-    assert.match(light, /\/PTT2me\/_next\/static\//);
-    assert.doesNotMatch(light, /<script\b|http:\/\/localhost/i);
     for (const id of ["how", "new", "menu", "privacy", "install", "updates"]) {
       assert.match(light, new RegExp(`id="${id}"`));
     }
     const download = /https:\/\/github\.com\/Torin2023\/PTT2me\/releases\/download\/[^"']+/g;
     assert.deepEqual(light.match(download), html.match(download));
 
+    const files = await readdir(outputDirectory, { recursive: true });
+    assert.deepEqual(
+      files.filter((file) => /\.(?:[cm]?js|map)$/i.test(file)),
+      [],
+      "static export must not publish scripts or source maps",
+    );
     await access(join(outputDirectory, ".nojekyll"));
     await assert.rejects(
       access(join(outputDirectory, "_next", "static", "chunks")),

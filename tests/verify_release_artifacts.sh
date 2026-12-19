@@ -360,7 +360,19 @@ printf '%s  %s\n' "$FULL_SHA" "$(basename -- "$FULL_DMG")" >"$FULL_CHECKSUM"
 expect_failure manifest verify_command
 
 write_fixture
-sed -i '' 's/"signature":"./"signature":"A/' "$SIGNED_MANIFEST"
+# The generated fixture may already start with A. Mutate exactly one
+# character and keep the signature syntactically valid for the verifier.
+python3 - "$SIGNED_MANIFEST" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+prefix, marker, rest = path.read_bytes().partition(b'"signature":"')
+if not marker or not rest or rest.startswith(b'"'):
+    raise SystemExit("missing signature in signed test fixture")
+replacement = b"B" if rest.startswith(b"A") else b"A"
+path.write_bytes(prefix + marker + replacement + rest[1:])
+PY
 expect_failure manifest verify_command
 
 write_fixture
