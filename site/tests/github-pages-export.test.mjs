@@ -147,12 +147,14 @@ test("exports a deployable static site without the server bundle", async () => {
       assert.match(head, /<meta name="description"/);
       assert.match(head, /<meta property="og:title"/);
       assert.match(head, /<meta name="twitter:card"/);
+      assert.match(head, /<meta property="og:image" content="https:\/\/torin2023\.github\.io\/PTT2me\/og\.png">/);
+      assert.match(head, /<meta name="twitter:image" content="https:\/\/torin2023\.github\.io\/PTT2me\/og\.png">/);
       assert.match(head, /<link[^>]*rel="icon"/);
       assert.doesNotMatch(page, /\bid="S:\d+"/i);
       assert.doesNotMatch(page, /\bid="B:\d+"/i);
       assert.doesNotMatch(page, /data-vinext-streamed-icon/i);
       assert.match(page, /Справка….*Интернет не нужен/);
-      assert.match(page, /Проверка обновлений в подменю версии/);
+      assert.match(page, /отдельное окно, даже когда меню уже закрыто/);
       const current = "https://github.com/Torin2023/PTT2me/releases/download/v3.0.1/PTT2me-3.0.1-full-macos-arm64.dmg";
       const compatible = "https://github.com/Torin2023/PTT2me/releases/download/v2.0.4/PTT2me-2.0.4-full-macos-arm64.dmg";
       assert.deepEqual([...page.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]), [current, compatible]);

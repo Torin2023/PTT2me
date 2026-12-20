@@ -135,15 +135,16 @@ test("announces the new updater window while retaining the older macOS path in b
     const html = await response.text();
     const releaseNotes = html.match(/<section[^>]*id="new"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(releaseNotes, /Версия 3\.0\.1/);
-    assert.match(releaseNotes, /После ручной проверки результат сразу виден в отдельном окне/);
-    assert.match(releaseNotes, /Модель GigaAM v4 и привычные настройки диктовки не изменились/);
-    assert.match(releaseNotes, /процент загрузки и проверку файла/);
-    assert.match(releaseNotes, /Всё важное в одной строке/);
-    assert.match(releaseNotes, /Проверка обновлений в подменю версии/);
+    assert.match(releaseNotes, /отдельное окно, даже когда меню уже закрыто/);
+    assert.match(releaseNotes, /сколько весит файл и сколько уже скачалось/);
+    assert.match(releaseNotes, /скачивание продолжится/);
+    assert.match(releaseNotes, /проверит файл/);
+    assert.match(releaseNotes, /можно повторить попытку/);
+    assert.match(releaseNotes, /Фоновая проверка не открывает окно/);
     const guide = html.match(/<section[^>]*id="menu"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(guide, /Нажмите на строку с названием и версией/);
     assert.match(guide, /PTT2me 3\.0\.1/);
-    assert.match(html, /Начиная с 2\.0\.3 нажмите на строку с версией/);
+    assert.match(html, /нажмите на строку с версией и выберите «Проверить обновления»/);
     assert.match(guide, /Справка….*Интернет не нужен/);
     const downloadLinks = [...html.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]);
     assert.deepEqual(downloadLinks, [currentDownload, compatibleDownload]);
@@ -177,7 +178,11 @@ test("puts first-launch instructions before both full downloads in both themes",
     ]) {
       assert.ok(beforeDownload.includes(phrase), `${path}: missing before download: ${phrase}`);
     }
-    assert.match(html, /class="button button-small" href="#install">Скачать/);
-    assert.match(html, /class="button" href="#install">Установка и скачивание/);
+    const nav = html.match(/<nav aria-label="Разделы сайта">[\s\S]*?<\/nav>/)?.[0] ?? "";
+    for (const target of ["how", "menu", "new", "install", "updates"]) {
+      assert.ok(nav.includes(`href="#${target}"`), `${path}: missing navigation to ${target}`);
+    }
+    assert.match(nav, /href="#install">Скачать<\/a>/);
+    assert.match(html, /class="button" href="#install">Скачать и установить/);
   }
 });
