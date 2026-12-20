@@ -1,9 +1,3 @@
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: clamp(12px, 2vw, 26px);
-}
-
 .design-switch {
   display: inline-flex;
   flex: none;
@@ -209,7 +203,12 @@ html:has(.light-site), body:has(> .light-site) {
 .light-site .update-cards article, .light-site .update-flow { background: var(--paper-raised); border-radius: 15px; }
 
 @media (max-width: 990px) {
-  .header-actions nav > a:not(.button) { display: none; }
+  .site-header { justify-content: space-between; padding-block: 8px; }
+  .site-header nav {
+    flex: 1 0 100%;
+    margin-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
 }
 @media (max-width: 900px) {
   .light-site .highlights article { border-bottom: 1px solid #ecd5e9; }
@@ -217,14 +216,13 @@ html:has(.light-site), body:has(> .light-site) {
 }
 @media (max-width: 760px) {
   .light-site { --gutter: 18px; }
-  .light-site .site-header { min-height: 72px; width: calc(100% - 36px); }
+  .light-site .site-header { min-height: 72px; width: calc(100% - 36px); gap: 8px 16px; }
   .light-site .hero { min-height: 0; grid-template-columns: 1fr; padding-block: 35px; gap: 30px; }
   .light-site .hero-copy { padding-top: 0; }
-  .light-site .hero h1 { font-size: clamp(42px, 8vw, 60px); }
+  .light-site .hero h1 { font-size: clamp(2.625rem, 1rem + 6vw, 3.75rem); }
   .light-demo { min-height: 0; padding: 18px 15px; }
 }
 @media (max-width: 480px) {
-  .header-actions nav { display: none; }
   .light-site .hero-actions { gap: 20px; }
   .light-demo-footer { font-size: 11px; }
 }

@@ -55,7 +55,8 @@ main {
   z-index: 10;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
   width: min(calc(100% - 64px), 1372px);
   min-height: 82px;
   margin: 0 auto;
@@ -90,8 +91,10 @@ main {
 
 .site-header nav {
   display: flex;
-  gap: clamp(12px, 2.5vw, 34px);
+  flex-wrap: wrap;
+  gap: 0 clamp(12px, 2.5vw, 34px);
   align-items: center;
+  margin-inline-start: auto;
 }
 
 .site-header nav > a:not(.button) {
@@ -946,10 +949,6 @@ footer > div a:hover {
     min-height: 70px;
   }
 
-  .site-header nav > a:not(.button) {
-    display: none;
-  }
-
   .hero {
     min-height: 0;
     padding-top: 62px;
@@ -957,7 +956,7 @@ footer > div a:hover {
   }
 
   .hero h1 {
-    font-size: clamp(49px, 15vw, 68px);
+    font-size: clamp(2.5rem, 1rem + 8vw, 4.25rem);
   }
 
   .lede {

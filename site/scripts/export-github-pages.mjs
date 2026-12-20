@@ -85,14 +85,15 @@ export function rewritePageHtml(html, { basePath, origin }) {
   );
 
   for (const publicFile of PUBLIC_FILES) {
-    for (const localOrigin of ["http://localhost/", "https://localhost/"]) {
-      rewritten = rewritten.replaceAll(
-        `${localOrigin}${publicFile}`,
-        `${publicBase}/${publicFile}`,
-      );
-    }
-
     const escapedFile = publicFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const renderOrigin = new RegExp(
+      `(["'])https?://(?:localhost|127\\.0\\.0\\.1)(?::[0-9]+)?/${escapedFile}(?=\\1)`,
+      "g",
+    );
+    rewritten = rewritten.replace(renderOrigin, (_match, quote) =>
+      `${quote}${publicBase}/${publicFile}`,
+    );
+
     const rootPath = new RegExp(
       `(["'(<>=:])/${escapedFile}`,
       "g",
