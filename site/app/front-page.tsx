@@ -3,7 +3,6 @@ import SiteDesignSwitch from "./site-design-switch";
 import MenuGuide from "./menu-guide";
 
 const VERSION = "3.0.1";
-const COMPATIBLE_VERSION = "2.0.4";
 const REPOSITORY_URL = "https://github.com/Torin2023/PTT2me";
 const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v${VERSION}`;
 const fullDownload = (version: string) =>
@@ -204,7 +203,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           </article>
         </div>
         <p className="fine-print">
-          <a href="#updates">Как обновиться с предыдущих версий</a>
+          <a href="#updates">Как обновить PTT2me</a>
         </p>
       </section>
 
@@ -235,10 +234,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
         <div className="install-copy">
           <p className="eyebrow">Первый запуск</p>
           <h2 id="install-title">Установите PTT2me</h2>
-          <p id="compatibility-macos-13-14">
-            Для Mac с чипом Apple (M1 и новее): macOS 15 Sequoia или новее — PTT2me {VERSION} Preview;
-            macOS 13 или 14 — PTT2me {COMPATIBLE_VERSION} Preview. Обе полные сборки ниже, после инструкции.
-          </p>
+          <p>Для Mac с чипом Apple (M1 и новее) и macOS 15 Sequoia или новее.</p>
           <p>
             <strong>macOS заблокирует первую попытку запуска.</strong>{" "}
             У Preview-версии нет подписи Developer ID, поэтому macOS не сможет
@@ -282,11 +278,6 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
             {`Скачать PTT2me ${VERSION}`}
             <span aria-hidden="true">↘</span>
           </a>
-          <aside className="compatibility-download" aria-labelledby="compatibility-download-title">
-            <h3 id="compatibility-download-title">У вас macOS 13 или 14?</h3>
-            <p>{`Скачайте полную сборку PTT2me ${COMPATIBLE_VERSION} для Mac с чипом Apple.`}</p>
-            <a href={fullDownload(COMPATIBLE_VERSION)}>{`Скачать полную сборку ${COMPATIBLE_VERSION}`}</a>
-          </aside>
         </div>
       </section>
 
@@ -323,32 +314,18 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <h2>Обновите приложение</h2>
         </div>
         <div className="update-flow">
-          <p>Если переходите с версии 1.x, выберите полную сборку: в ней уже есть всё для диктовки.</p>
-          <p>
-            <strong>На macOS 13 или 14:</strong> если уже установлена 2.0.4, переустанавливать её не нужно.
-            Если установлена более старая версия, закройте PTT2me и установите <a href="#compatibility-macos-13-14">совместимую версию 2.0.4</a> вручную.
-            Встроенная проверка может сообщить, что обновлению нужна macOS 15, но не предложит 2.0.4.
-          </p>
-          <p><strong>На macOS 15 и новее:</strong></p>
           <ol>
             <li>
               Откройте меню PTT2me, нажмите на строку с версией и выберите «Проверить обновления».
-              До 2.0.3 этот пункт находится в основном меню.
             </li>
             <li>
-              Если доступна новая версия, выберите «Скачать». Если сейчас установлена
-              более ранняя версия (до 3.0.1), откройте меню ещё раз и выберите «Скачать обновление…».
+              Если доступна новая версия, нажмите «Скачать» в окне обновления.
             </li>
             <li>
               Выберите «Открыть DMG и выйти…» и замените PTT2me в папке
               «Программы». Если macOS снова запросит разрешения, выдайте их.
             </li>
           </ol>
-          <p className="update-legacy">
-            Если у вас версия 1.0.5, 1.1.0 или 1.1.1,{" "}
-            <a href="#install">скачайте полную сборку для вашей версии macOS</a> и замените приложение
-            в «Программах». Встроенное обновление в этих версиях не сработает.
-          </p>
         </div>
       </section>
 

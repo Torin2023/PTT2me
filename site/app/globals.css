@@ -703,18 +703,6 @@ main {
   margin-top: 10px;
 }
 
-.update-legacy {
-  margin: 22px 0 0;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
-}
-
-.update-legacy a {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 0.16em;
-}
-
 .install {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -745,30 +733,6 @@ main {
 
 .install .button:hover {
   background: #2c0b08;
-}
-
-.compatibility-download {
-  margin-top: 24px;
-  padding: clamp(16px, 3vw, 24px);
-  border: 1px solid rgba(25, 5, 3, 0.5);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.compatibility-download h3 {
-  margin: 0;
-  font-size: 1.1rem;
-  font-weight: 650;
-}
-
-.compatibility-download p {
-  margin: 6px 0 10px;
-}
-
-.compatibility-download a {
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 0.16em;
 }
 
 .install ol {
