@@ -149,7 +149,10 @@ test("announces the new updater window while retaining the older macOS path in b
     const downloadLinks = [...html.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]);
     assert.deepEqual(downloadLinks, [currentDownload, compatibleDownload]);
     assert.match(html, /href="#compatibility-macos-13-14">совместимую версию 2\.0\.4/);
-    assert.match(html, /Скачать PTT2me 2\.0\.4 для macOS 13 или 14/);
+    const compatibility = html.match(/<aside class="compatibility-download"[^>]*>[\s\S]*?<\/aside>/)?.[0] ?? "";
+    assert.match(compatibility, /У вас macOS 13 или 14\?/);
+    assert.match(compatibility, /Скачайте полную сборку PTT2me 2\.0\.4 для Mac с чипом Apple\./);
+    assert.ok(compatibility.includes(`href="${compatibleDownload}">Скачать полную сборку 2.0.4</a>`));
     assert.match(html, /если уже установлена 2\.0\.4, переустанавливать её не нужно/);
     assert.match(html, /Окно обновления…/);
     assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/v2\.0\.[0123]\b/);

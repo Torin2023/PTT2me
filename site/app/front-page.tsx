@@ -282,10 +282,11 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
             {`Скачать PTT2me ${VERSION}`}
             <span aria-hidden="true">↘</span>
           </a>
-          <p>
-            <a href={fullDownload(COMPATIBLE_VERSION)}><u>{`Скачать PTT2me ${COMPATIBLE_VERSION} для macOS 13 или 14`}</u></a>.
-            Полная сборка для Mac с чипом Apple.
-          </p>
+          <aside className="compatibility-download" aria-labelledby="compatibility-download-title">
+            <h3 id="compatibility-download-title">У вас macOS 13 или 14?</h3>
+            <p>{`Скачайте полную сборку PTT2me ${COMPATIBLE_VERSION} для Mac с чипом Apple.`}</p>
+            <a href={fullDownload(COMPATIBLE_VERSION)}>{`Скачать полную сборку ${COMPATIBLE_VERSION}`}</a>
+          </aside>
         </div>
       </section>
 
