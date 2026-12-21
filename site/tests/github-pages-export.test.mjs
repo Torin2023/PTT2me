@@ -163,7 +163,10 @@ test("exports a deployable static site without the server bundle", async () => {
       const compatibilityStart = install.indexOf('id="compatibility-macos-13-14"');
       assert.ok(compatibilityStart >= 0 && compatibilityStart < install.indexOf("macOS заблокирует первую попытку запуска."));
       assert.ok(compatibilityStart < install.indexOf("Откройте скачанный DMG"));
-      assert.match(install, /Скачать PTT2me 2\.0\.4 для macOS 13 или 14/);
+      const compatibility = install.match(/<aside class="compatibility-download"[^>]*>[\s\S]*?<\/aside>/)?.[0] ?? "";
+      assert.match(compatibility, /У вас macOS 13 или 14\?/);
+      assert.match(compatibility, /Скачайте полную сборку PTT2me 2\.0\.4 для Mac с чипом Apple\./);
+      assert.ok(compatibility.includes(`href="${compatible}">Скачать полную сборку 2.0.4</a>`));
       assert.ok(install.includes(current) && install.includes(compatible), "both downloads belong to the installation section");
       assert.ok(install.indexOf("macOS заблокирует первую попытку запуска.") >= 0);
       assert.ok(install.indexOf("При дальнейшем использовании больше ничего настраивать не потребуется.") < install.indexOf(current));
