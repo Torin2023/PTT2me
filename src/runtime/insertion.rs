@@ -27,6 +27,20 @@ pub(super) struct QueuedInsertion {
     pub(super) append_space: bool,
 }
 
+impl QueuedInsertion {
+    pub(super) fn from_recognition(
+        generation: u64,
+        text: String,
+        output: crate::output_preferences::OutputPreferences,
+    ) -> Self {
+        Self {
+            generation,
+            text: output.prepare_text(text),
+            append_space: output.append_space,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct InsertionQueue(pub(super) Option<QueuedInsertion>);
 
@@ -200,11 +214,9 @@ impl Runtime {
     }
 
     pub(super) fn enqueue_insertion(&mut self, text: String) {
-        let queued = QueuedInsertion {
-            generation: self.dictation_capture.generation(),
-            text,
-            append_space: self.settings.output.current().append_space,
-        };
+        let output = self.settings.output.current();
+        let queued =
+            QueuedInsertion::from_recognition(self.dictation_capture.generation(), text, output);
         if !self.insertion.queue.park(queued) {
             tracing::error!(error_category = "insertion_queue_occupied");
         }

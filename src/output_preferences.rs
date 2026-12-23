@@ -2,6 +2,7 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSString, NSUserDefaults};
 
 const APPEND_SPACE_KEY: &str = "ptt2me.output.append-space";
+const POSTPROCESS_KEY: &str = "ptt2me.output.postprocess";
 const RESTORE_DELAY_KEY: &str = "ptt2me.output.restore-delay-ms";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -31,6 +32,7 @@ impl ClipboardRestoreDelay {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct OutputPreferences {
     pub append_space: bool,
+    pub postprocess: bool,
     pub restore_delay: ClipboardRestoreDelay,
 }
 
@@ -39,8 +41,21 @@ pub enum OutputPreferenceError {
     WriteFailed,
 }
 
+impl OutputPreferences {
+    /// Preserve the original text exactly when the option is disabled.
+    pub(crate) fn prepare_text(self, text: String) -> String {
+        if self.postprocess {
+            crate::text_formatting::format_dictated_text(&text)
+        } else {
+            text
+        }
+    }
+}
+
 pub trait RawOutputPreferenceStore {
     fn append_space(&self) -> Option<bool>;
+    fn postprocess(&self) -> Option<bool>;
+    fn set_postprocess(&mut self, value: bool) -> Result<(), OutputPreferenceError>;
     fn restore_delay_ms(&self) -> Option<isize>;
     fn set_restore_delay_ms(&mut self, value: isize) -> Result<(), OutputPreferenceError>;
     fn set_append_space(&mut self, value: bool) -> Result<(), OutputPreferenceError>;
@@ -58,6 +73,7 @@ impl<R: RawOutputPreferenceStore> OutputPreferenceRepository<R> {
     pub fn load(&self) -> OutputPreferences {
         OutputPreferences {
             append_space: self.raw.append_space().unwrap_or(false),
+            postprocess: self.raw.postprocess().unwrap_or(false),
             restore_delay: self
                 .raw
                 .restore_delay_ms()
@@ -94,6 +110,11 @@ impl<R: RawOutputPreferenceStore> OutputPreferenceController<R> {
         self.repository.save_append_space(value)
     }
 
+    pub fn set_postprocess(&mut self, value: bool) -> Result<(), OutputPreferenceError> {
+        self.current.postprocess = value;
+        self.repository.raw.set_postprocess(value)
+    }
+
     pub fn set_restore_delay(
         &mut self,
         value: ClipboardRestoreDelay,
@@ -118,6 +139,21 @@ impl SystemOutputPreferenceStore {
 }
 
 impl RawOutputPreferenceStore for SystemOutputPreferenceStore {
+    fn postprocess(&self) -> Option<bool> {
+        let key = NSString::from_str(POSTPROCESS_KEY);
+        self.defaults.objectForKey(&key)?;
+        Some(self.defaults.boolForKey(&key))
+    }
+
+    fn set_postprocess(&mut self, value: bool) -> Result<(), OutputPreferenceError> {
+        let key = NSString::from_str(POSTPROCESS_KEY);
+        self.defaults.setBool_forKey(value, &key);
+        self.defaults
+            .synchronize()
+            .then_some(())
+            .ok_or(OutputPreferenceError::WriteFailed)
+    }
+
     fn restore_delay_ms(&self) -> Option<isize> {
         let key = NSString::from_str(RESTORE_DELAY_KEY);
         self.defaults.objectForKey(&key)?;
@@ -156,11 +192,23 @@ mod tests {
     #[derive(Default)]
     struct MemoryRawStore {
         value: Option<bool>,
+        postprocess: Option<bool>,
         delay: Option<isize>,
         fail_writes: bool,
     }
 
     impl RawOutputPreferenceStore for MemoryRawStore {
+        fn postprocess(&self) -> Option<bool> {
+            self.postprocess
+        }
+        fn set_postprocess(&mut self, value: bool) -> Result<(), OutputPreferenceError> {
+            if self.fail_writes {
+                return Err(OutputPreferenceError::WriteFailed);
+            }
+            self.postprocess = Some(value);
+            Ok(())
+        }
+
         fn restore_delay_ms(&self) -> Option<isize> {
             self.delay
         }
@@ -193,9 +241,40 @@ mod tests {
             OutputPreferences::default(),
             OutputPreferences {
                 append_space: false,
+                postprocess: false,
                 restore_delay: ClipboardRestoreDelay::Ms750,
             }
         );
+    }
+
+    #[test]
+    fn postprocessing_is_opt_in_and_persists_independently() {
+        let mut controller = OutputPreferenceController::load(OutputPreferenceRepository::new(
+            MemoryRawStore::default(),
+        ));
+        let source = "По цифрам: 0, 0, 5, 5, 5, 5, 2, 0.";
+        assert!(!controller.current().postprocess);
+        assert_eq!(controller.current().prepare_text(source.into()), source);
+        assert_eq!(controller.set_postprocess(true), Ok(()));
+        assert!(controller.repository.load().postprocess);
+        assert_eq!(
+            controller.current().prepare_text(source.into()),
+            "По цифрам: 00555520."
+        );
+        assert_eq!(
+            controller
+                .current()
+                .prepare_text("Встретимся 1 января 2026 года.".into()),
+            "Встретимся 1 января 2026 года."
+        );
+        assert!(!controller.current().append_space);
+        assert_eq!(
+            controller.current().restore_delay,
+            ClipboardRestoreDelay::Ms750
+        );
+        assert_eq!(controller.set_postprocess(false), Ok(()));
+        assert!(!controller.repository.load().postprocess);
+        assert_eq!(controller.current().prepare_text(source.into()), source);
     }
 
     #[test]

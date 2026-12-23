@@ -414,11 +414,23 @@ impl RawPreferenceStore for MemoryRawStore {
 #[derive(Default)]
 struct MemoryOutputStore {
     value: Option<bool>,
+    postprocess: Option<bool>,
     delay: Option<isize>,
     fail_writes: bool,
 }
 
 impl RawOutputPreferenceStore for MemoryOutputStore {
+    fn postprocess(&self) -> Option<bool> {
+        self.postprocess
+    }
+    fn set_postprocess(&mut self, value: bool) -> Result<(), OutputPreferenceError> {
+        if self.fail_writes {
+            return Err(OutputPreferenceError::WriteFailed);
+        }
+        self.postprocess = Some(value);
+        Ok(())
+    }
+
     fn restore_delay_ms(&self) -> Option<isize> {
         self.delay
     }
@@ -473,6 +485,25 @@ fn trailing_space_command_keeps_live_state_when_persistence_fails() {
         Err(OutputPreferenceError::WriteFailed)
     );
     assert!(preferences.current().append_space);
+}
+
+#[test]
+fn postprocess_menu_command_updates_live_output_and_preference() {
+    let mut prefs = OutputPreferenceController::load(OutputPreferenceRepository::new(
+        MemoryOutputStore::default(),
+    ));
+    assert!(!prefs.current().postprocess);
+    assert_eq!(
+        apply_output_menu_command(MenuCommand::SetPostprocess(true), &mut prefs),
+        Ok(())
+    );
+    assert!(prefs.current().postprocess);
+    assert_eq!(
+        apply_output_menu_command(MenuCommand::SetPostprocess(false), &mut prefs),
+        Ok(())
+    );
+    assert!(!prefs.current().postprocess);
+    assert!(!prefs.current().append_space);
 }
 
 fn key_down(keycode: u16) -> KeyboardObservation {

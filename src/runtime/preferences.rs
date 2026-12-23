@@ -39,6 +39,7 @@ impl<R: RawPreferenceStore> RuntimePreferences<R> {
             MenuCommand::SetThreshold(threshold) => self.current.threshold = threshold,
             MenuCommand::BeginTriggerAssignment { .. }
             | MenuCommand::SetAppendSpace(_)
+            | MenuCommand::SetPostprocess(_)
             | MenuCommand::SetClipboardRestoreDelay(_)
             | MenuCommand::SetAsrProfile(_)
             | MenuCommand::Boundary(_) => return Err(()),
@@ -66,6 +67,7 @@ pub(super) fn apply_output_menu_command<R: RawOutputPreferenceStore>(
 ) -> Result<(), OutputPreferenceError> {
     match command {
         MenuCommand::SetAppendSpace(value) => preferences.set_append_space(value),
+        MenuCommand::SetPostprocess(value) => preferences.set_postprocess(value),
         MenuCommand::SetClipboardRestoreDelay(value) => preferences.set_restore_delay(value),
         _ => Ok(()),
     }
@@ -150,13 +152,17 @@ impl Runtime {
 
         if matches!(
             command,
-            MenuCommand::SetAppendSpace(_) | MenuCommand::SetClipboardRestoreDelay(_)
+            MenuCommand::SetAppendSpace(_)
+                | MenuCommand::SetPostprocess(_)
+                | MenuCommand::SetClipboardRestoreDelay(_)
         ) {
             if apply_output_menu_command(command, &mut self.settings.output).is_err() {
                 tracing::warn!(error_category = "output_preference_persistence");
             }
             self.menu
                 .render_append_space(self.settings.output.current().append_space);
+            self.menu
+                .render_postprocess(self.settings.output.current().postprocess);
             self.menu
                 .render_clipboard_restore_delay(self.settings.output.current().restore_delay);
             return;

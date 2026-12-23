@@ -29,6 +29,7 @@ use crate::state::{AppStatus, PermissionKind};
 use crate::updater::{ArtifactKind, RetryAction, TransferProgress, UpdateFailure, UpdaterState};
 
 const CHECK_FOR_UPDATES_TITLE: &str = "Проверить обновления";
+const POSTPROCESS_TITLE: &str = "Постобработка текста";
 const TRAILING_SPACE_TITLE: &str = "Пробел в конце фразы";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -377,13 +378,14 @@ pub enum MenuEntry {
     Trigger,
     Threshold,
     TrailingSpace,
+    Postprocess,
     ClipboardRestoreDelay,
     AsrProfile,
     Separator,
     Quit,
 }
 
-pub const MENU_DESCRIPTOR: [MenuEntry; 11] = [
+pub const MENU_DESCRIPTOR: [MenuEntry; 12] = [
     MenuEntry::Status,
     MenuEntry::Version,
     MenuEntry::UpdaterAction,
@@ -391,6 +393,7 @@ pub const MENU_DESCRIPTOR: [MenuEntry; 11] = [
     MenuEntry::Trigger,
     MenuEntry::Threshold,
     MenuEntry::TrailingSpace,
+    MenuEntry::Postprocess,
     MenuEntry::ClipboardRestoreDelay,
     MenuEntry::AsrProfile,
     MenuEntry::Separator,
@@ -408,6 +411,7 @@ pub enum MenuCommand {
     ResetTrigger,
     SetThreshold(HoldThreshold),
     SetAppendSpace(bool),
+    SetPostprocess(bool),
     SetClipboardRestoreDelay(ClipboardRestoreDelay),
     SetAsrProfile(AsrProfile),
 }
@@ -441,6 +445,11 @@ impl AsrProfileMenuProjection {
             selected: AsrProfile::OPTIONS.map(|profile| profile == snapshot.selected),
         }
     }
+}
+
+fn toggled_postprocess(selected: bool) -> (bool, MenuCommand) {
+    let selected = !selected;
+    (selected, MenuCommand::SetPostprocess(selected))
 }
 
 fn toggled_append_space(selected: bool) -> (bool, MenuCommand) {
@@ -509,6 +518,7 @@ struct MenuTargetIvars {
     updater_version_action: Cell<Option<UpdaterMenuAction>>,
     update_window: RefCell<Option<update_window::UpdateWindow>>,
     append_space: Cell<bool>,
+    postprocess: Cell<bool>,
 }
 
 #[derive(Clone)]
@@ -541,6 +551,7 @@ impl MenuCommandPublisher {
                 self.notifier.send(&self.sender, command)
             }
             MenuCommand::SetAppendSpace(_)
+            | MenuCommand::SetPostprocess(_)
             | MenuCommand::SetClipboardRestoreDelay(_)
             | MenuCommand::SetAsrProfile(_) => self.notifier.send(&self.sender, command),
         }
@@ -677,6 +688,14 @@ define_class!(
             self.ivars().publisher.send(command);
         }
 
+        #[unsafe(method(togglePostprocess:))]
+        fn toggle_postprocess(&self, _sender: &AnyObject) {
+            let (selected, command) = toggled_postprocess(self.ivars().postprocess.get());
+            if self.ivars().publisher.send(command) {
+                self.ivars().postprocess.set(selected);
+            }
+        }
+
         #[unsafe(method(selectClipboardRestoreDelay:))]
         fn select_clipboard_restore_delay(&self, sender: &AnyObject) {
             let tag: isize = unsafe { msg_send![sender, tag] };
@@ -723,6 +742,7 @@ impl MenuTarget {
             updater_version_action: Cell::new(None),
             update_window: RefCell::new(None),
             append_space: Cell::new(append_space),
+            postprocess: Cell::new(false),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -758,6 +778,7 @@ pub struct MenuBar {
     current_trigger_row: Retained<NSMenuItem>,
     threshold_rows: [Retained<NSMenuItem>; 3],
     trailing_space_row: Retained<NSMenuItem>,
+    postprocess_row: Retained<NSMenuItem>,
     restore_delay_rows: [Retained<NSMenuItem>; ClipboardRestoreDelay::OPTIONS.len()],
     asr_profile_rows: [Retained<NSMenuItem>; 2],
     asr_profile_active_row: Retained<NSMenuItem>,
@@ -824,6 +845,7 @@ impl MenuBar {
         let mut current_trigger_row = None;
         let mut threshold_rows = Vec::with_capacity(HoldThreshold::OPTIONS.len());
         let mut trailing_space_row = None;
+        let mut postprocess_row = None;
         let mut restore_delay_rows = Vec::with_capacity(ClipboardRestoreDelay::OPTIONS.len());
         let mut asr_profile_rows = Vec::with_capacity(AsrProfile::OPTIONS.len());
         let mut asr_profile_active_row = None;
@@ -926,6 +948,15 @@ impl MenuBar {
                     menu.addItem(&item);
                     trailing_space_row = Some(item);
                 }
+                MenuEntry::Postprocess => {
+                    let item = menu_item(mtm, POSTPROCESS_TITLE, Some(sel!(togglePostprocess:)));
+                    unsafe {
+                        item.setTarget(Some(&target));
+                        item.setEnabled(true);
+                    }
+                    menu.addItem(&item);
+                    postprocess_row = Some(item);
+                }
                 MenuEntry::ClipboardRestoreDelay => {
                     let title = "Восстановление буфера";
                     let parent = menu_item(mtm, title, None);
@@ -1020,6 +1051,7 @@ impl MenuBar {
                 .unwrap_or_else(|_| panic!("menu descriptor must contain three threshold rows")),
             trailing_space_row: trailing_space_row
                 .expect("menu descriptor must contain the trailing-space row"),
+            postprocess_row: postprocess_row.expect("menu descriptor must contain postprocess row"),
             restore_delay_rows: restore_delay_rows.try_into().unwrap_or_else(|_| {
                 panic!("menu descriptor must contain four clipboard delay rows")
             }),
@@ -1040,6 +1072,7 @@ impl MenuBar {
         menu_bar.render_updater(None, false, None, None);
         menu_bar.render_preferences(preferences);
         menu_bar.render_append_space(append_space);
+        menu_bar.render_postprocess(false);
         menu_bar.render_clipboard_restore_delay(ClipboardRestoreDelay::default());
         menu_bar.render_asr_profile(AsrPreferenceSnapshot::default());
         menu_bar
@@ -1184,6 +1217,15 @@ impl MenuBar {
         });
     }
 
+    pub(crate) fn render_postprocess(&self, enabled: bool) {
+        self._target.ivars().postprocess.set(enabled);
+        self.postprocess_row.setState(if enabled {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
+    }
+
     pub(crate) fn render_clipboard_restore_delay(&self, delay: ClipboardRestoreDelay) {
         for (row, option) in self
             .restore_delay_rows
@@ -1226,7 +1268,7 @@ impl MenuBar {
 #[cfg(feature = "test-support")]
 pub fn check_about_submenu_on_main_thread() {
     let mtm = main_thread_marker();
-    let (command_tx, _commands) = mpsc::channel();
+    let (command_tx, commands) = mpsc::channel();
     let (action_tx, _actions) = mpsc::channel();
     let (updater_tx, updater) = mpsc::channel();
     let target = MenuTarget::new(
@@ -1270,6 +1312,26 @@ pub fn check_about_submenu_on_main_thread() {
         assert!(item.isEnabled());
         assert!(item.target().is_some());
     }
+
+    // Verify the real menu item selector and two transitions without showing a menu.
+    let postprocess = menu_item(mtm, POSTPROCESS_TITLE, Some(sel!(togglePostprocess:)));
+    unsafe {
+        postprocess.setTarget(Some(&target));
+        postprocess.setEnabled(true);
+    }
+    assert_eq!(postprocess.title().to_string(), POSTPROCESS_TITLE);
+    assert_eq!(postprocess.action(), Some(sel!(togglePostprocess:)));
+    assert!(!target.ivars().postprocess.get());
+    unsafe {
+        let _: () = msg_send![&*target, togglePostprocess: &*postprocess];
+    }
+    assert_eq!(commands.try_recv(), Ok(MenuCommand::SetPostprocess(true)));
+    assert!(target.ivars().postprocess.get());
+    unsafe {
+        let _: () = msg_send![&*target, togglePostprocess: &*postprocess];
+    }
+    assert_eq!(commands.try_recv(), Ok(MenuCommand::SetPostprocess(false)));
+    assert!(!target.ivars().postprocess.get());
 
     // Exercise the actual AppKit button target without stealing the foreground.
     objc2_app_kit::NSApplication::sharedApplication(mtm);
@@ -2023,11 +2085,24 @@ mod tests {
                 MenuEntry::Trigger,
                 MenuEntry::Threshold,
                 MenuEntry::TrailingSpace,
+                MenuEntry::Postprocess,
                 MenuEntry::ClipboardRestoreDelay,
                 MenuEntry::AsrProfile,
                 MenuEntry::Separator,
                 MenuEntry::Quit,
             ]
+        );
+    }
+
+    #[test]
+    fn postprocess_toggle_emits_new_value() {
+        assert_eq!(
+            toggled_postprocess(false),
+            (true, MenuCommand::SetPostprocess(true))
+        );
+        assert_eq!(
+            toggled_postprocess(true),
+            (false, MenuCommand::SetPostprocess(false))
         );
     }
 
