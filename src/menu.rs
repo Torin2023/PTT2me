@@ -715,6 +715,18 @@ define_class!(
 );
 
 impl MenuTarget {
+    fn show_update_window(&self, mtm: MainThreadMarker) {
+        // AppKit presentation can call back into the menu target. Do not keep
+        // the cache mutably borrowed across activation or window ordering.
+        let window = {
+            let mut cached = self.ivars().update_window.borrow_mut();
+            cached
+                .get_or_insert_with(|| update_window::UpdateWindow::new(mtm, self))
+                .window()
+        };
+        update_window::present_manual_update_window(mtm, &window);
+    }
+
     fn send_update_selection(&self, action: Option<UpdaterMenuAction>) {
         if let Some(action) = action {
             self.ivars()
@@ -1180,15 +1192,7 @@ impl MenuBar {
     }
 
     pub(crate) fn show_update_window(&self) {
-        let mtm = main_thread_marker();
-        let window = {
-            let mut cached = self._target.ivars().update_window.borrow_mut();
-            cached
-                .get_or_insert_with(|| update_window::UpdateWindow::new(mtm, &self._target))
-                .window()
-        };
-        objc2_app_kit::NSApplication::sharedApplication(mtm).activate();
-        window.makeKeyAndOrderFront(None);
+        self._target.show_update_window(main_thread_marker());
     }
 
     pub fn render_preferences(&mut self, preferences: Preferences) {
@@ -1343,6 +1347,130 @@ pub fn check_about_submenu_on_main_thread() {
     window.verify_fixture();
     assert_eq!(updater.try_recv(), Ok(UpdaterMenuAction::DownloadUpdate));
     assert!(updater.try_recv().is_err());
+}
+
+/// Native WindowServer regression fixture; the cover window belongs to a
+/// separate test process, never to the user's running PTT2me instance.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn check_update_window_foreground_on_main_thread(cover_id: u32) {
+    use core_graphics::window::{
+        create_window_list, kCGNullWindowID, kCGWindowListOptionOnScreenOnly,
+    };
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSWindowCollectionBehavior};
+    use objc2_foundation::{NSDate, NSRunLoop};
+    use std::time::{Duration, Instant};
+
+    fn onscreen_ids() -> Vec<u32> {
+        // CGWindowListCreate returns opaque CGWindowID values, not window
+        // contents or names. OnScreenOnly is ordered front-to-back.
+        create_window_list(kCGWindowListOptionOnScreenOnly, kCGNullWindowID)
+            .expect("a real WindowServer session is required")
+            .get_all_values()
+            .into_iter()
+            .map(|id| id as usize as u32)
+            .collect()
+    }
+
+    fn eventually(mut condition: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if condition() {
+                return;
+            }
+            NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.02));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            condition(),
+            "the expected WindowServer order was not observed"
+        );
+    }
+
+    let mtm = main_thread_marker();
+    let app = NSApplication::sharedApplication(mtm);
+    assert!(
+        app.setActivationPolicy(NSApplicationActivationPolicy::Accessory)
+            || app.activationPolicy() == NSApplicationActivationPolicy::Accessory
+    );
+    app.finishLaunching();
+    let (command_tx, _commands) = mpsc::channel();
+    let (action_tx, _actions) = mpsc::channel();
+    let (updater_tx, updater) = mpsc::channel();
+    let target = MenuTarget::new(
+        mtm,
+        MenuCommandPublisher::new(
+            command_tx,
+            HotkeyControl::new(Preferences::default()),
+            MenuReadiness::new(false),
+        ),
+        action_tx,
+        updater_tx,
+        false,
+    );
+    let (_version, check) = about::version_item(mtm, &target);
+    let window = {
+        let mut cache = target.ivars().update_window.borrow_mut();
+        let window = cache.get_or_insert_with(|| update_window::UpdateWindow::new(mtm, &target));
+        window.render(&update_window::UpdateView::from_state(
+            Some(&UpdaterState::Current),
+            true,
+            None,
+            None,
+        ));
+        window.window()
+    };
+    assert!(!window.isVisible(), "background rendering must stay hidden");
+    assert_eq!(window.level(), 0, "update window must not be always on top");
+    assert!(window
+        .collectionBehavior()
+        .contains(NSWindowCollectionBehavior::MoveToActiveSpace));
+    eventually(|| onscreen_ids().contains(&cover_id));
+
+    // The real version submenu selector queues a manual action. Exercise the
+    // same target presentation function used by Runtime::drain_updater_actions.
+    for action in [
+        UpdaterMenuAction::CheckForUpdates,
+        UpdaterMenuAction::ShowUpdateWindow,
+    ] {
+        target.ivars().updater_version_action.set(Some(action));
+        unsafe {
+            let _: () = msg_send![&*target, showOrCheckUpdater: &*check];
+        }
+        assert_eq!(updater.try_recv(), Ok(action));
+        target.show_update_window(mtm);
+        let update_id = u32::try_from(window.windowNumber()).expect("update window ID");
+        eventually(|| {
+            let windows = onscreen_ids();
+            match (
+                windows.iter().position(|&id| id == update_id),
+                windows.iter().position(|&id| id == cover_id),
+            ) {
+                (Some(update), Some(cover)) => update < cover && window.isVisible(),
+                _ => false,
+            }
+        });
+        // Progress refresh after closure should not reopen the cached window.
+        {
+            let cached = target.ivars().update_window.borrow();
+            let update = cached.as_ref().expect("same cached update window");
+            update.hide();
+            update.render(&update_window::UpdateView::from_state(
+                Some(&UpdaterState::Current),
+                true,
+                None,
+                None,
+            ));
+        }
+        assert!(
+            !window.isVisible(),
+            "progress refresh reopened a closed window"
+        );
+    }
+    assert!(updater.try_recv().is_err());
+    println!(
+        "PASS: manual check and reopen above external normal window; background remains hidden"
+    );
 }
 
 fn main_thread_marker() -> MainThreadMarker {

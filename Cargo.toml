@@ -56,6 +56,12 @@ path = "tests/about_menu_main.rs"
 harness = false
 required-features = ["test-support"]
 
+[[test]]
+name = "updater_window_main"
+path = "tests/updater_window_main.rs"
+harness = false
+required-features = ["test-support"]
+
 [[example]]
 name = "insertion_bridge"
 path = "tests/gui/insertion_bridge.rs"
