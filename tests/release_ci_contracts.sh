@@ -43,7 +43,7 @@ for required in \
     '    needs: scope' \
     '    if: always()' \
     '          test "$SCOPE_RESULT" = success' \
-    '          case "$RUST_AFFECTED:$SITE_SELECTED" in' \
+     '          case "$RUST_AFFECTED:$SITE_SELECTED:$CI_RUST_MODE" in' \
     '          fetch-depth: 0' \
     '        run: python3 -B scripts/ci-validation.py scope' \
     '        run: python3 -B scripts/ci-validation.py reuse' \
@@ -62,6 +62,45 @@ if grep -Eq '^[[:space:]]+(paths|paths-ignore|continue-on-error):' "$WORKFLOW"; 
     echo "required CI must not disappear through path filters or ignore failures" >&2
     exit 1
 fi
+
+# Targeted UI checks must not inherit the full validation evidence path.
+for step in \
+    'Prepare repository toolchain and audit dependencies' \
+    'Check formatting' \
+    'Run all tests' \
+    'Run shell contract tests' \
+    'Build AppKit and WebKit insertion fixture' \
+    'Deny Clippy warnings' \
+    'Record successful full validation' \
+    'Upload full validation evidence'; do
+    block="$(awk -v name="$step" '$0 == "      - name: " name {found=1; next} found && /^      - name:/ {exit} found {print}' "$WORKFLOW")"
+    grep -Fq -- "if: needs.scope.outputs.rust_mode == 'full' && steps.validation.outputs.reused != 'true'" <<<"$block" || {
+        echo "full evidence gate may not execute in targeted mode: $step" >&2
+        exit 1
+    }
+done
+for step in \
+    'Prepare locked toolchain for targeted UI checks' \
+    'Check formatting and compilation of targeted UI change' \
+    'Run targeted menu and native window tests' \
+    'Deny Clippy warnings for targeted UI'; do
+    block="$(awk -v name="$step" '$0 == "      - name: " name {found=1; next} found && /^      - name:/ {exit} found {print}' "$WORKFLOW")"
+    grep -Fq -- "if: needs.scope.outputs.rust_mode == 'ui'" <<<"$block" || {
+        echo "missing targeted UI gate: $step" >&2
+        exit 1
+    }
+done
+for required in \
+    'run: bash scripts/cloud-setup.sh --prepare-only' \
+    'cargo check --locked --all-targets --features test-support' \
+    'cargo test --locked --features test-support --lib menu:: -- --test-threads=1' \
+    'cargo test --locked --features test-support --test about_menu_main --test updater_window_main -- --test-threads=1' \
+    'cargo clippy --locked --features test-support --lib --test about_menu_main --test updater_window_main -- -D warnings'; do
+    grep -Fq -- "$required" "$WORKFLOW" || {
+        echo "CI is missing targeted validation behavior: $required" >&2
+        exit 1
+    }
+done
 
 # Setup is the one fresh strict audit in a full CI run.
 grep -Fq 'cargo audit --deny warnings' "$REPO_ROOT/scripts/cloud-setup.sh"

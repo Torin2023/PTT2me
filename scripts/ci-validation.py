@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +26,17 @@ GATES = (
 )
 MAX_AGE_SECONDS = 24 * 60 * 60
 MAX_ARCHIVE_BYTES = 64 * 1024
+# The fast gate is deliberately restricted to isolated presentation code and
+# its fixtures. src/menu.rs, for example, also owns global hotkeys and updater
+# commands and must use the full gate, even if the diff looks small.
+MAX_UI_CHANGED_LINES = 200
+UI_CODE_PATHS = frozenset({"src/menu/about.rs", "src/menu/update_window.rs"})
+UI_TEST_STANZAS = {
+    name: {"name": name, "path": f"tests/{name}.rs", "harness": False,
+           "required-features": ["test-support"]}
+    for name in ("about_menu_main", "updater_window_main")
+}
+UI_TEST_PATHS = frozenset(stanza["path"] for stanza in UI_TEST_STANZAS.values())
 PAGES_PATHS = (
     "site/**", "updates/**", "models/manifests/**",
     "scripts/assemble-pages-artifact.sh", "scripts/validate-update-manifest.sh",
@@ -94,6 +106,108 @@ def changed_scopes(base, head, force=False, event_name=None):
             and any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in PAGES_PATHS)):
         selected.discard("site")
     return selected
+
+
+def changed_entries(base, head):
+    """Return (path, old mode, new mode, status) from the same complete diff."""
+    raw = command("git", "diff", "--raw", "--no-renames", "-z", base, head)
+    fields = raw.split(b"\0")
+    if fields[-1] != b"" or (len(fields) - 1) % 2:
+        raise ValueError("malformed raw diff")
+    result = []
+    for metadata, path in zip(fields[:-1:2], fields[1:-1:2]):
+        old_mode, new_mode, _old_sha, _new_sha, status = metadata.decode().split()
+        if not old_mode.startswith(":"):
+            raise ValueError("unexpected raw diff record")
+        result.append((path.decode(), old_mode[1:], new_mode, status))
+    return result
+
+
+def changed_line_counts(base, head):
+    raw = command("git", "diff", "--numstat", "--no-renames", "-z", base, head)
+    counts = {}
+    for record in raw.split(b"\0"):
+        if not record:
+            continue
+        added, deleted, path = record.decode().split("\t", 2)
+        if path in counts:
+            raise ValueError("duplicate numstat path")
+        counts[path] = int(added) + int(deleted)
+    return counts
+
+
+def manifests_for_scope(base, head):
+    def read(ref):
+        return tomllib.loads(command("git", "show", f"{ref}:Cargo.toml").decode())
+    return read(base), read(head)
+
+
+def approved_test_additions(before, after):
+    """Only the exact supported UI test registration(s) may change in Cargo.toml."""
+    old, new = dict(before), dict(after)
+    old_tests, new_tests = old.pop("test", []), new.pop("test", [])
+    if old != new or not isinstance(old_tests, list) or not isinstance(new_tests, list):
+        return None
+    if not all(isinstance(test, dict) and isinstance(test.get("name"), str)
+               for test in old_tests + new_tests):
+        return None
+    if any(len(tests) != len({test["name"] for test in tests})
+           for tests in (old_tests, new_tests)):
+        return None
+    old_names = {test["name"] for test in old_tests}
+    # No removal, change or reorder of an already registered target.
+    if [test for test in new_tests if test["name"] in old_names] != old_tests:
+        return None
+    additions = [test for test in new_tests if test["name"] not in old_names]
+    if any(UI_TEST_STANZAS.get(test["name"]) != test for test in additions):
+        return None
+    return {test["path"] for test in additions}
+
+
+def rust_validation_mode(base, head, paths, force=False):
+    """Fail closed: only known regular UI modifications or matching test registration."""
+    if force or paths is None:
+        return "full"
+    rust_paths = {path for path in paths if "rust" in scopes(path)}
+    if not rust_paths:
+        return "none"
+    if not rust_paths <= (UI_CODE_PATHS | UI_TEST_PATHS | {"Cargo.toml"}):
+        return "full"
+    # Mixed component changes are not the targeted UI case.
+    if any("site" in scopes(path) or path.startswith("updates/") for path in paths):
+        return "full"
+    try:
+        counts = changed_line_counts(base, head)
+        if set(counts) != set(paths) or sum(counts[path] for path in rust_paths) > MAX_UI_CHANGED_LINES:
+            return "full"
+        entries = changed_entries(base, head)
+        if len(entries) != len(paths) or {entry[0] for entry in entries} != set(paths):
+            return "full"
+        added_tests = set()
+        for path, old_mode, new_mode, status in entries:
+            if path not in rust_paths:
+                continue
+            if status == "M" and old_mode == new_mode == "100644":
+                continue
+            if (path in UI_TEST_PATHS and status == "A"
+                    and old_mode == "000000" and new_mode == "100644"):
+                added_tests.add(path)
+                continue
+            return "full"
+        before, after = manifests_for_scope(base, head)
+        # The targeted gate actually executes these two integration targets.
+        # A missing/changed target is never a reason to report a targeted pass.
+        if not all(stanza in after.get("test", []) for stanza in UI_TEST_STANZAS.values()):
+            return "full"
+        if "Cargo.toml" in rust_paths:
+            registered = approved_test_additions(before, after)
+            if not registered or registered != added_tests:
+                return "full"
+        elif added_tests or before != after:
+            return "full"
+        return "ui"
+    except (subprocess.SubprocessError, UnicodeError, ValueError, TypeError, KeyError):
+        return "full"
 
 
 def emit(values):
@@ -225,9 +339,16 @@ def main():
         base = (event.get("pull_request", {}).get("base", {}).get("sha")
                 if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" else event.get("before"))
         event_name = os.environ.get("GITHUB_EVENT_NAME")
-        selected = changed_scopes(base, "HEAD", event_name == "workflow_dispatch", event_name)
-        emit({"rust": "rust" in selected, "site": "site" in selected})
+        force = event_name not in {"pull_request", "push"}
+        selected = changed_scopes(base, "HEAD", force, event_name)
+        rust_mode = rust_validation_mode(base, "HEAD", changed_paths(base, "HEAD"), force)
+        # If either independent selection is uncertain, retain the full gate.
+        if "rust" in selected and rust_mode == "none":
+            rust_mode = "full"
+        emit({"rust": rust_mode != "none", "rust_mode": rust_mode, "site": "site" in selected})
     elif args.mode == "reuse":
+        if os.environ.get("CI_RUST_MODE") != "full":
+            raise SystemExit("Only full validation may use full-gate evidence")
         source = None
         if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
             try:
@@ -244,6 +365,8 @@ def main():
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
                 summary.write(f"Rust validation reused from {source}: identical inputs, runner image and RustSec revision; age <24h.\n")
     else:
+        if os.environ.get("CI_RUST_MODE") != "full":
+            raise SystemExit("Only full validation may record full-gate evidence")
         command("git", "diff", "--exit-code", "HEAD", "--")
         advisory_dir = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "advisory-db"
         proof = {"schema": 1, "repository": os.environ["GITHUB_REPOSITORY"],
