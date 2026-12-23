@@ -1,64 +1,90 @@
-name: Isolated insertion fixture
-
-on:
-  pull_request:
-    paths:
-      - '.github/workflows/insertion-fixture.yml'
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
+name: Isolated PTT2me 3.1.0 draft installation
+on: workflow_dispatch
+permissions: {}
 jobs:
-  insertion:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+  install:
+    if: github.repository == 'Torin2023/PTT2me' && github.ref_name == 'codex/ptt2me-3.1.0-install-rehearsal' && github.actor == 'Torin2023'
+    # GitHub requires repository push permission to read unpublished drafts.
+    # The token is exposed only to the named fetch step, never the app or verifier.
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [full, update]
     runs-on: macos-15
     timeout-minutes: 25
     env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target/insertion-qa
+      CASE: ${{ matrix.kind }}
+      TARGET_BUILD: '202612231031'
+      TARGET_SOURCE_COMMIT: '43921ed771e6bfcd6ab964670cd3f67ffd3c26df'
     steps:
-      - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 2
           persist-credentials: false
-
-      - name: Prepare locked toolchain and check dependencies
-        run: bash scripts/cloud-setup.sh
-
-      - name: Build isolated AppKit/WebKit fixture
-        run: bash scripts/test-insertion-gui.sh --build-only
-
-      - name: Inspect fixture without changing permissions
+      - name: Assert exact binary source and installation-only QA tree
+        shell: bash
         run: |
           set -euo pipefail
-          report="$CARGO_TARGET_DIR/insertion-gui/stand-evidence.txt"
-          app="$CARGO_TARGET_DIR/insertion-gui/InsertionFixture.app"
-          {
-            printf 'checkout: %s\n' "$(git rev-parse HEAD)"
-            sw_vers
-            uname -m
-            codesign --verify --strict "$app"
-            codesign -d -r- "$app"
-            shasum -a 256 "$app/Contents/MacOS/InsertionFixture"
-          } >"$report" 2>&1
-          result=0
-          bash scripts/test-insertion-gui.sh --preflight >>"$report" 2>&1 || result=$?
-          cat "$report"
-          if [ "$result" -eq 2 ]; then
-            echo 'BLOCKED: hosted runner does not meet fixture preflight requirements; no TCC changes attempted.' >>"$GITHUB_STEP_SUMMARY"
-          fi
-          exit "$result"
+          test "$(git rev-parse HEAD^)" = "$TARGET_SOURCE_COMMIT"
+          test "$(git diff --name-only HEAD^ HEAD)" = $'.github/workflows/insertion-fixture.yml\nexamples/verify_fixture_install.rs\nscripts/rehearse-installation.sh'
+          test "$(uname -m)" = arm64
+          case "$(sw_vers -productVersion)" in 15|15.*) ;; *) exit 1 ;; esac
+      - name: Read and pin private draft assets with the transient job token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/ptt2me-private-dmgs.XXXXXX")"
+          printf 'PTT2ME_PRIVATE_INPUTS=%s\n' "$work" >> "$GITHUB_ENV"
+          gh api /repos/Torin2023/PTT2me/releases/494410516 > "$work/release.json"
+          python3 - "$work" "$CASE" "$TARGET_SOURCE_COMMIT" <<'PY'
+          import hashlib, json, pathlib, subprocess, sys
 
-      - name: Run 12 automatic scenarios in the ephemeral runner session
-        run: bash scripts/test-insertion-gui.sh --run
-
-      - name: Upload the fixture outcome and isolated stand metadata
+          root = pathlib.Path(sys.argv[1])
+          variant, source = sys.argv[2:]
+          release = json.loads((root / "release.json").read_text())
+          assert release["draft"] and release["prerelease"]
+          assert release["tag_name"] == "v3.1.0" and release["target_commitish"] == source
+          assert variant in ("full", "update")
+          prefix = "PTT2me-3.1.0-"
+          expected = {"PTT2me-3.1.0-full-macos-arm64.dmg":["bf4cb4bdc3e191b7248cb1fb664a548d9e647b83a9bc444bf1aedbb4c5e779dc",188109114],"PTT2me-3.1.0-full-macos-arm64.dmg.sha256":["9ff18b3093f65e1a530e7da1884cf73767fa333e66bb6ba978e31163011b1c71",100],"PTT2me-3.1.0-signed-update-manifest.json":["ac3aeb208a408f911f23a9f03ad547d228d102c17eb1abdda0d63915f578e450",1153],"PTT2me-3.1.0-update-macos-arm64.dmg":["232d33ce29461dd8f56beb4786b7ad61861b0c1ea28a9f7eba41bc730d5a4ba3",15191248],"PTT2me-3.1.0-update-macos-arm64.dmg.sha256":["18009091f4e6719aa2ea68403c134352786bdf8545cfb4246a27a824cbf464e8",102]}
+          assert sorted(asset["name"] for asset in release["assets"]) == sorted(expected)
+          ids = set()
+          for asset in release["assets"]:
+              name, aid = asset["name"], asset["id"]
+              assert type(aid) is int and aid > 0 and aid not in ids
+              ids.add(aid)
+              digest, size = expected[name]
+              assert asset["size"] == size and asset["digest"] == "sha256:" + digest
+              if name not in (prefix + variant + "-macos-arm64.dmg", prefix + "signed-update-manifest.json"):
+                  continue
+              destination = root / name
+              with destination.open("xb") as target:
+                  subprocess.run(
+                      ["gh", "api", "-H", "Accept: application/octet-stream",
+                       f"/repos/Torin2023/PTT2me/releases/assets/{aid}"],
+                      stdout=target, check=True, timeout=300,
+                  )
+              assert destination.stat().st_size == size
+              with destination.open("rb") as handle:
+                  assert hashlib.file_digest(handle, "sha256").hexdigest() == digest
+              print("Locally pinned draft asset verified:", name, digest, size)
+          PY
+      - name: Build the signed-record and model verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/prepare-sherpa-runtime.sh
+          cargo build --locked --example verify_fixture_install
+      - name: Rehearse Finder replacement and both candidate launches
+        run: bash scripts/rehearse-installation.sh
+      - name: Discard nonpublic fixture inputs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: insertion-fixture-${{ github.run_attempt }}
-          path: |
-            ${{ env.CARGO_TARGET_DIR }}/insertion-gui/stand-evidence.txt
-            ${{ env.CARGO_TARGET_DIR }}/insertion-gui/report-*.json
-          if-no-files-found: warn
-          retention-days: 14
+        shell: bash
+        run: |
+          if [[ "${PTT2ME_PRIVATE_INPUTS:-}" == "$RUNNER_TEMP"/ptt2me-private-dmgs.* ]]; then
+            rm -rf -- "$PTT2ME_PRIVATE_INPUTS"
+          fi
