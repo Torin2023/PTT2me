@@ -5,8 +5,8 @@ use crate::updater::{
 };
 use objc2::{rc::Retained, sel, MainThreadMarker};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSFont, NSProgressIndicator, NSTextField, NSView, NSWindow,
-    NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSButton, NSFont, NSProgressIndicator, NSTextField, NSView,
+    NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
@@ -162,6 +162,17 @@ fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
 }
 
+/// Only explicit menu/window actions enter this path. Rendering progress and
+/// automatic checks must never raise a window or request app activation.
+pub(super) fn present_manual_update_window(mtm: MainThreadMarker, window: &NSWindow) {
+    // This accessory app may not own the application focus. Put the key
+    // window in place before requesting cooperative activation, then order it
+    // forward at its normal level even if macOS refuses that activation.
+    window.makeKeyAndOrderFront(None);
+    NSApplication::sharedApplication(mtm).activate();
+    window.orderFrontRegardless();
+}
+
 impl UpdateWindow {
     pub(super) fn new(mtm: MainThreadMarker, target: &MenuTarget) -> Self {
         let frame = rect(0.0, 0.0, 525.0, 190.0);
@@ -176,6 +187,9 @@ impl UpdateWindow {
                 false,
             );
             window.setReleasedWhenClosed(false);
+            // A reopened window belongs on the user's current desktop, not
+            // on the Space where they previously checked for updates.
+            window.setCollectionBehavior(NSWindowCollectionBehavior::MoveToActiveSpace);
             window.setTitle(&NSString::from_str("Обновление PTT2me"));
             let content = NSView::initWithFrame(mtm.alloc(), frame);
             let headline =
