@@ -2,7 +2,7 @@ import LightDemo from "./light-demo";
 import SiteDesignSwitch from "./site-design-switch";
 import MenuGuide from "./menu-guide";
 
-const VERSION = "3.1.0";
+const VERSION = "3.1.1";
 const REPOSITORY_URL = "https://github.com/Torin2023/PTT2me";
 const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v${VERSION}`;
 const fullDownload = (version: string) =>
@@ -180,7 +180,8 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           <div>
             <h2 id="new-title">Что нового</h2>
             <p className="menu-guide-intro">
-              Теперь можно включить «Постобработка текста» в меню PTT2me, чтобы удобнее диктовать числа, даты и номера.
+              Окно проверки обновлений теперь появляется поверх других окон при вызове из меню.
+              Также можно включить «Постобработка текста» в меню PTT2me, чтобы удобнее диктовать числа, даты и номера.
               По умолчанию она выключена. Если опция не нужна, диктовка работает как раньше.
             </p>
           </div>

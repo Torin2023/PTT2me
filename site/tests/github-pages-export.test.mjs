@@ -134,7 +134,7 @@ test("exports a deployable static site without the server bundle", async () => {
     const html = await readFile(join(outputDirectory, "index.html"), "utf8");
     const light = await readFile(join(outputDirectory, "new", "index.html"), "utf8");
     for (const page of [html, light]) {
-      assert.match(page, /Preview 3\.1\.0/);
+      assert.match(page, /Preview 3\.1\.1/);
       assert.match(page, /\/PTT2me\/_next\/static\//);
       assert.doesNotMatch(page, /<script\b/i);
       assert.doesNotMatch(page, /rel="modulepreload"/i);
@@ -157,7 +157,7 @@ test("exports a deployable static site without the server bundle", async () => {
       assert.match(page, /Постобработка текста/);
       assert.match(page, /По умолчанию она выключена/);
       assert.match(page, /Дата: 23\.12\.2026/);
-      const current = "https://github.com/Torin2023/PTT2me/releases/download/v3.1.0/PTT2me-3.1.0-full-macos-arm64.dmg";
+      const current = "https://github.com/Torin2023/PTT2me/releases/download/v3.1.1/PTT2me-3.1.1-full-macos-arm64.dmg";
       assert.deepEqual([...page.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]), [current]);
       const install = page.match(/<section[^>]*id="install"[\s\S]*?<\/section>/)?.[0] ?? "";
       assert.match(install, /macOS 15 Sequoia или новее/);
