@@ -11,6 +11,15 @@ fail() {
     exit 1
 }
 
+# Without arguments, the release/full CI policy is unchanged. The explicit
+# prepare-only mode is used only for the separately classified UI gate.
+MODE=full
+case "$#" in
+    0) ;;
+    1) [[ "$1" == "--prepare-only" ]] || fail "unknown argument: $1"; MODE=prepare ;;
+    *) fail "usage: $0 [--prepare-only]" ;;
+esac
+
 command -v rustup >/dev/null 2>&1 || fail "rustup is required"
 command -v cargo >/dev/null 2>&1 || fail "cargo is required"
 [[ -f "$TOOLCHAIN_FILE" ]] || fail "missing rust-toolchain.toml"
@@ -32,6 +41,11 @@ rustup show active-toolchain
 cargo fetch --locked --target aarch64-apple-darwin
 if [[ "$(uname -s):$(uname -m)" == Darwin:arm64 ]]; then
     bash "$SCRIPT_DIR/prepare-sherpa-runtime.sh"
+fi
+
+if [[ "$MODE" == prepare ]]; then
+    echo "PTT2me locked CI toolchain is ready for targeted UI checks (not full validation)."
+    exit 0
 fi
 
 CURRENT_AUDIT_VERSION="$(cargo audit --version 2>/dev/null | awk '{ print $NF }' || true)"

@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.scope.outputs.rust }}
+      rust_mode: ${{ steps.scope.outputs.rust_mode }}
       site: ${{ steps.scope.outputs.site }}
     steps:
       - name: Check out full history
@@ -46,11 +47,12 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           RUST_AFFECTED: ${{ needs.scope.outputs.rust }}
+          CI_RUST_MODE: ${{ needs.scope.outputs.rust_mode }}
           SITE_SELECTED: ${{ needs.scope.outputs.site }}
         run: |
           test "$SCOPE_RESULT" = success
-          case "$RUST_AFFECTED:$SITE_SELECTED" in
-            true:true|true:false|false:true|false:false) ;;
+          case "$RUST_AFFECTED:$SITE_SELECTED:$CI_RUST_MODE" in
+            true:true:full|true:false:full|true:false:ui|false:true:none|false:false:none) ;;
             *) echo "Missing or invalid check selection" >&2; exit 1 ;;
           esac
 
@@ -70,51 +72,76 @@ jobs:
           esac
 
       - name: Find reusable full validation
-        if: needs.scope.outputs.rust == 'true'
+        if: needs.scope.outputs.rust_mode == 'full'
         id: validation
         env:
+          CI_RUST_MODE: ${{ needs.scope.outputs.rust_mode }}
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/ci-validation.py reuse
 
       # cloud-setup already performs a strict audit after refreshing RustSec.
       - name: Prepare repository toolchain and audit dependencies
-        if: needs.scope.outputs.rust == 'true' && steps.validation.outputs.reused != 'true'
+        if: needs.scope.outputs.rust_mode == 'full' && steps.validation.outputs.reused != 'true'
         run: bash scripts/cloud-setup.sh
 
       - name: Check formatting
-        if: needs.scope.outputs.rust == 'true' && steps.validation.outputs.reused != 'true'
+        if: needs.scope.outputs.rust_mode == 'full' && steps.validation.outputs.reused != 'true'
         run: cargo fmt --all -- --check
 
       - name: Run all tests
-        if: needs.scope.outputs.rust == 'true' && steps.validation.outputs.reused != 'true'
+        if: needs.scope.outputs.rust_mode == 'full' && steps.validation.outputs.reused != 'true'
         run: cargo test --all-targets --features test-support -- --test-threads=1
 
       - name: Run shell contract tests
-        if: needs.scope.outputs.rust == 'true' && steps.validation.outputs.reused != 'true'
+        if: needs.scope.outputs.rust_mode == 'full' && steps.validation.outputs.reused != 'true'
         run: bash scripts/test-shell-contracts.sh
 
       - name: Build AppKit and WebKit insertion fixture
-        if: needs.scope.outputs.rust == 'true' && steps.validation.outputs.reused != 'true'
+        if: needs.scope.outputs.rust_mode == 'full' && steps.validation.outputs.reused != 'true'
         run: bash scripts/test-insertion-gui.sh --build-only
 
       - name: Deny Clippy warnings
-        if: needs.scope.outputs.rust == 'true' && steps.validation.outputs.reused != 'true'
+        if: needs.scope.outputs.rust_mode == 'full' && steps.validation.outputs.reused != 'true'
         run: cargo clippy --all-targets --features test-support -- -D warnings
 
       - name: Record successful full validation
-        if: needs.scope.outputs.rust == 'true' && steps.validation.outputs.reused != 'true'
+        if: needs.scope.outputs.rust_mode == 'full' && steps.validation.outputs.reused != 'true'
         env:
+          CI_RUST_MODE: ${{ needs.scope.outputs.rust_mode }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 -B scripts/ci-validation.py record
 
       - name: Upload full validation evidence
-        if: needs.scope.outputs.rust == 'true' && steps.validation.outputs.reused != 'true'
+        if: needs.scope.outputs.rust_mode == 'full' && steps.validation.outputs.reused != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rust-validation-${{ github.run_attempt }}
           path: ${{ runner.temp }}/rust-validation/evidence.json
           if-no-files-found: error
           retention-days: 2
+
+      # Small, isolated UI changes still compile and execute their native
+      # regression fixtures on the same supported host. They never enter the
+      # full-evidence reuse/record/upload steps above.
+      - name: Prepare locked toolchain for targeted UI checks
+        if: needs.scope.outputs.rust_mode == 'ui'
+        run: bash scripts/cloud-setup.sh --prepare-only
+
+      - name: Check formatting and compilation of targeted UI change
+        if: needs.scope.outputs.rust_mode == 'ui'
+        run: |
+          cargo fmt --all -- --check
+          cargo check --locked --all-targets --features test-support
+
+      - name: Run targeted menu and native window tests
+        if: needs.scope.outputs.rust_mode == 'ui'
+        run: |
+          cargo test --locked --features test-support --lib menu:: -- --test-threads=1
+          cargo test --locked --features test-support --test about_menu_main --test updater_window_main -- --test-threads=1
+
+      - name: Deny Clippy warnings for targeted UI
+        if: needs.scope.outputs.rust_mode == 'ui'
+        run: cargo clippy --locked --features test-support --lib --test about_menu_main --test updater_window_main -- -D warnings
 
       # Scope hands site checks to Pages only when that workflow will trigger.
       - name: Select Node.js for site checks
@@ -140,8 +167,9 @@ jobs:
       - name: Summarize selected checks
         env:
           RUST_AFFECTED: ${{ needs.scope.outputs.rust }}
+          CI_RUST_MODE: ${{ needs.scope.outputs.rust_mode }}
           SITE_SELECTED: ${{ needs.scope.outputs.site }}
           RUST_REUSED: ${{ steps.validation.outputs.reused }}
         run: |
-          printf 'Rust inputs affected: %s; full run reused: %s; site checks selected in CI: %s.\n' \
-            "$RUST_AFFECTED" "${RUST_REUSED:-not needed}" "$SITE_SELECTED" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Rust inputs affected: %s; validation mode: %s; full run reused: %s; site checks selected in CI: %s.\n' \
+            "$RUST_AFFECTED" "$CI_RUST_MODE" "${RUST_REUSED:-not needed}" "$SITE_SELECTED" >> "$GITHUB_STEP_SUMMARY"
