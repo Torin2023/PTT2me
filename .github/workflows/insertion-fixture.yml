@@ -1,64 +1,32 @@
-name: Isolated insertion fixture
-
-on:
-  pull_request:
-    paths:
-      - '.github/workflows/insertion-fixture.yml'
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
+name: Anonymous PTT2me 3.1.0 public delivery verification
+on: workflow_dispatch
+permissions: {}
 jobs:
-  insertion:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: macos-15
-    timeout-minutes: 25
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target/insertion-qa
+  public-assets:
+    if: github.ref_name == 'codex/ptt2me-3.1.0-public-verification' && github.actor == 'Torin2023'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: Prepare locked toolchain and check dependencies
-        run: bash scripts/cloud-setup.sh
-
-      - name: Build isolated AppKit/WebKit fixture
-        run: bash scripts/test-insertion-gui.sh --build-only
-
-      - name: Inspect fixture without changing permissions
+      - name: Download exact public assets with no credentials
         run: |
           set -euo pipefail
-          report="$CARGO_TARGET_DIR/insertion-gui/stand-evidence.txt"
-          app="$CARGO_TARGET_DIR/insertion-gui/InsertionFixture.app"
-          {
-            printf 'checkout: %s\n' "$(git rev-parse HEAD)"
-            sw_vers
-            uname -m
-            codesign --verify --strict "$app"
-            codesign -d -r- "$app"
-            shasum -a 256 "$app/Contents/MacOS/InsertionFixture"
-          } >"$report" 2>&1
-          result=0
-          bash scripts/test-insertion-gui.sh --preflight >>"$report" 2>&1 || result=$?
-          cat "$report"
-          if [ "$result" -eq 2 ]; then
-            echo 'BLOCKED: hosted runner does not meet fixture preflight requirements; no TCC changes attempted.' >>"$GITHUB_STEP_SUMMARY"
-          fi
-          exit "$result"
-
-      - name: Run 12 automatic scenarios in the ephemeral runner session
-        run: bash scripts/test-insertion-gui.sh --run
-
-      - name: Upload the fixture outcome and isolated stand metadata
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: insertion-fixture-${{ github.run_attempt }}
-          path: |
-            ${{ env.CARGO_TARGET_DIR }}/insertion-gui/stand-evidence.txt
-            ${{ env.CARGO_TARGET_DIR }}/insertion-gui/report-*.json
-          if-no-files-found: warn
-          retention-days: 14
+          test "$(git ls-remote https://github.com/Torin2023/PTT2me.git refs/tags/v3.1.0 | cut -f1)" = 43921ed771e6bfcd6ab964670cd3f67ffd3c26df
+          scratch="$(mktemp -d "$RUNNER_TEMP/ptt2me-public-check.XXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          cd "$scratch"
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-time 300 --max-filesize 188109114 -o PTT2me-3.1.0-full-macos-arm64.dmg https://github.com/Torin2023/PTT2me/releases/download/v3.1.0/PTT2me-3.1.0-full-macos-arm64.dmg
+          test "$(stat -c %s PTT2me-3.1.0-full-macos-arm64.dmg)" = 188109114
+          printf '%s  %s\n' bf4cb4bdc3e191b7248cb1fb664a548d9e647b83a9bc444bf1aedbb4c5e779dc PTT2me-3.1.0-full-macos-arm64.dmg | sha256sum -c -
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-time 300 --max-filesize 100 -o PTT2me-3.1.0-full-macos-arm64.dmg.sha256 https://github.com/Torin2023/PTT2me/releases/download/v3.1.0/PTT2me-3.1.0-full-macos-arm64.dmg.sha256
+          test "$(stat -c %s PTT2me-3.1.0-full-macos-arm64.dmg.sha256)" = 100
+          printf '%s  %s\n' 9ff18b3093f65e1a530e7da1884cf73767fa333e66bb6ba978e31163011b1c71 PTT2me-3.1.0-full-macos-arm64.dmg.sha256 | sha256sum -c -
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-time 300 --max-filesize 1153 -o PTT2me-3.1.0-signed-update-manifest.json https://github.com/Torin2023/PTT2me/releases/download/v3.1.0/PTT2me-3.1.0-signed-update-manifest.json
+          test "$(stat -c %s PTT2me-3.1.0-signed-update-manifest.json)" = 1153
+          printf '%s  %s\n' ac3aeb208a408f911f23a9f03ad547d228d102c17eb1abdda0d63915f578e450 PTT2me-3.1.0-signed-update-manifest.json | sha256sum -c -
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-time 300 --max-filesize 15191248 -o PTT2me-3.1.0-update-macos-arm64.dmg https://github.com/Torin2023/PTT2me/releases/download/v3.1.0/PTT2me-3.1.0-update-macos-arm64.dmg
+          test "$(stat -c %s PTT2me-3.1.0-update-macos-arm64.dmg)" = 15191248
+          printf '%s  %s\n' 232d33ce29461dd8f56beb4786b7ad61861b0c1ea28a9f7eba41bc730d5a4ba3 PTT2me-3.1.0-update-macos-arm64.dmg | sha256sum -c -
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-time 300 --max-filesize 102 -o PTT2me-3.1.0-update-macos-arm64.dmg.sha256 https://github.com/Torin2023/PTT2me/releases/download/v3.1.0/PTT2me-3.1.0-update-macos-arm64.dmg.sha256
+          test "$(stat -c %s PTT2me-3.1.0-update-macos-arm64.dmg.sha256)" = 102
+          printf '%s  %s\n' 18009091f4e6719aa2ea68403c134352786bdf8545cfb4246a27a824cbf464e8 PTT2me-3.1.0-update-macos-arm64.dmg.sha256 | sha256sum -c -
+          echo 'PASS: public tag and all five delivered assets are exact'
