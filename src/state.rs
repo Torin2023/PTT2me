@@ -220,7 +220,9 @@ impl AppController {
                 if text.is_empty() {
                     self.enter_idle_state()
                 } else {
-                    vec![Effect::InsertText(text.to_owned())]
+                    vec![Effect::InsertText(
+                        crate::text_formatting::format_dictated_text(text),
+                    )]
                 }
             }
             AppEvent::RecognitionFinished(Err(_)) if self.status == AppStatus::Recognizing => {
@@ -473,6 +475,29 @@ mod tests {
             c.handle(AppEvent::RecognitionFinished(Ok("  привет.  ".into()))),
             vec![Effect::InsertText("привет.".into())]
         );
+    }
+
+    #[test]
+    fn recognized_explicit_formatting_precedes_insertion() {
+        for (input, expected) in [
+            (
+                "  Индекс по цифрам: 0, 0, 5, 5, 5, 5, 2, 0.  ",
+                "Индекс по цифрам: 00555520.",
+            ),
+            ("Дата: 29 февраля 2024 года.", "Дата: 29.02.2024."),
+            ("Номер: семь дробь два.", "Номер: 7/2."),
+            ("Архивные короба.", "Архивные короба."),
+            (
+                "Встретимся 23 декабря 2026 года.",
+                "Встретимся 23 декабря 2026 года.",
+            ),
+        ] {
+            let mut c = AppController::recognizing_for_test();
+            assert_eq!(
+                c.handle(AppEvent::RecognitionFinished(Ok(input.into()))),
+                vec![Effect::InsertText(expected.into())]
+            );
+        }
     }
 
     #[test]

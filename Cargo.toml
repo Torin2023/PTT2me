@@ -25,6 +25,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSScrollView", "NSText", "NSTextView", "NSTextContainer",
   "NSTextField", "NSProgressIndicator",
 ] }
+regex = "=1.13.1"
 rtrb = "0.3.5"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
