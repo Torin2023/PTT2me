@@ -35,6 +35,7 @@ pub mod release_manifest;
 pub mod runtime;
 pub mod single_instance;
 pub mod state;
+mod text_formatting;
 pub(crate) mod text_inserter;
 pub mod update_manifest;
 pub mod updater;

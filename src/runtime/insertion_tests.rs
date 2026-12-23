@@ -178,6 +178,13 @@ fn queued_probe_retry_keeps_the_original_deadline_until_admission() {
 struct DelayStore(Option<isize>);
 
 impl RawOutputPreferenceStore for DelayStore {
+    fn postprocess(&self) -> Option<bool> {
+        None
+    }
+    fn set_postprocess(&mut self, _: bool) -> Result<(), OutputPreferenceError> {
+        panic!("changing the delay cannot change postprocessing")
+    }
+
     fn append_space(&self) -> Option<bool> {
         None
     }
@@ -233,4 +240,24 @@ fn menu_delay_change_during_confirmation_only_affects_the_next_transaction() {
         Some(PasteOutcome::Restored(Ok(())))
     );
     assert_eq!(fixture.now - second_delivery, Duration::from_millis(250));
+}
+
+#[test]
+fn queued_output_snapshots_opt_in_formatting_without_changing_append_space() {
+    use crate::output_preferences::OutputPreferences;
+    let text = "Дата: 29 февраля 2024 года.";
+    let mut prefs = OutputPreferences::default();
+    let first = QueuedInsertion::from_recognition(1, text.into(), prefs);
+    assert_eq!(first.text, text);
+    assert!(!first.append_space);
+    prefs.postprocess = true;
+    prefs.append_space = true;
+    let second = QueuedInsertion::from_recognition(2, text.into(), prefs);
+    assert_eq!(second.text, "Дата: 29.02.2024.");
+    assert!(second.append_space);
+    prefs.postprocess = false;
+    let third = QueuedInsertion::from_recognition(3, text.into(), prefs);
+    assert_eq!(third.text, text);
+    assert!(third.append_space);
+    assert_eq!(second.text, "Дата: 29.02.2024.");
 }

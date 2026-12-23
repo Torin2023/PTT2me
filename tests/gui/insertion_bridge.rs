@@ -8,6 +8,8 @@ mod inserter;
 mod output_preferences;
 #[path = "../../src/performance_diagnostics.rs"]
 mod performance_diagnostics;
+#[path = "../../src/text_formatting.rs"]
+mod text_formatting;
 #[path = "../../src/text_inserter.rs"]
 mod text_inserter;
 

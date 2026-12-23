@@ -123,6 +123,7 @@ mod tests {
             "Клавиша активации",
             "Порог удержания",
             super::super::TRAILING_SPACE_TITLE,
+            super::super::POSTPROCESS_TITLE,
             super::super::CHECK_FOR_UPDATES_TITLE,
             "Восстановление буфера",
             "Распознавание",

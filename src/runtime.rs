@@ -293,6 +293,9 @@ impl Runtime {
         runtime_ref
             .menu
             .render_clipboard_restore_delay(runtime_ref.settings.output.current().restore_delay);
+        runtime_ref
+            .menu
+            .render_postprocess(runtime_ref.settings.output.current().postprocess);
         runtime_ref.initialize_updater();
         #[cfg(feature = "test-support")]
         if let RuntimeStartup::GuiFixture { model, owns_focus } = startup {
