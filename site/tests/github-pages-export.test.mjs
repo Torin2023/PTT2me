@@ -156,7 +156,7 @@ test("exports a deployable static site without the server bundle", async () => {
       assert.match(page, /Справка….*Интернет не нужен/);
       assert.match(page, /Форматирование чисел и дат/);
       assert.match(page, /По умолчанию она выключена/);
-      assert.match(page, /Дата: 23\.12\.2026/);
+      assert.match(page, /23\.12\.2026/);
       const current = "https://github.com/Torin2023/PTT2me/releases/download/v3.1.2/PTT2me-3.1.2-full-macos-arm64.dmg";
       assert.deepEqual([...page.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]), [current]);
       const install = page.match(/<section[^>]*id="install"[\s\S]*?<\/section>/)?.[0] ?? "";

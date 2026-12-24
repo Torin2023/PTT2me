@@ -134,9 +134,9 @@ test("announces opt-in text formatting and offers only the current macOS downloa
     assert.match(releaseNotes, /Версия 3\.1\.2/);
     assert.match(releaseNotes, /Форматирование чисел и дат/);
     assert.match(releaseNotes, /По умолчанию она выключена/);
-    assert.match(releaseNotes, /00552/);
-    assert.match(releaseNotes, /Дата: 23\.12\.2026/);
-    assert.match(releaseNotes, /Номер: 7\/2/);
+    assert.match(releaseNotes, /044213\/5/);
+    assert.match(releaseNotes, /23\.12\.2026/);
+    assert.match(releaseNotes, /номера 42, 13 и 5/);
     assert.match(releaseNotes, /без интернета/);
     const guide = html.match(/<section[^>]*id="menu"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(guide, /Нажмите на строку с названием и версией/);
