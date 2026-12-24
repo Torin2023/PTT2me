@@ -1,3 +1,4 @@
+import InstallGuide from "./install-guide";
 import LightDemo from "./light-demo";
 import SiteDesignSwitch from "./site-design-switch";
 import MenuGuide from "./menu-guide";
@@ -244,42 +245,19 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
           </p>
         </div>
         <div>
-          <ol>
-            <li>
-              <span aria-hidden="true">1</span>
-              <p>Откройте скачанный DMG и перетащите PTT2me в «Программы». Модель распознавания уже в комплекте.</p>
-            </li>
-            <li>
-              <span aria-hidden="true">2</span>
-              <p>
-                Запустите PTT2me из «Программ» и закройте предупреждение.
-                Откройте «Системные настройки» → «Конфиденциальность и безопасность» →
-                «Безопасность». Рядом с сообщением о блокировке PTT2me нажмите
-                «Всё равно открыть» и подтвердите запуск.{" "}
-                <a href="https://support.apple.com/ru-ru/102445"><u>Инструкция Apple</u></a>.
-              </p>
-            </li>
-            <li>
-              <span aria-hidden="true">3</span>
-              <p>
-                PTT2me сама запросит разрешения и подскажет, где их включить:
-                доступ к микрофону для записи голоса, мониторинг ввода для работы
-                клавиши диктовки в других приложениях и универсальный доступ
-                для вставки распознанного текста. Если macOS попросит перезапустить
-                PTT2me, сделайте это.
-              </p>
-            </li>
-          </ol>
-          <p>
-            Когда в меню PTT2me появится статус «Готово», можно диктовать.
-            При дальнейшем использовании больше ничего настраивать не потребуется.
+          <p className="install-summary">
+            В первом окне нажмите «Готово». Затем в настройках безопасности выберите
+            «Всё равно открыть» и подтвердите запуск. PTT2me сама запросит разрешения
+            для диктовки. При дальнейшем использовании больше ничего настраивать не потребуется.
             После обновления macOS может попросить выдать разрешения заново.
           </p>
           <a className="button" href={fullDownload(VERSION)}>
             {`Скачать PTT2me ${VERSION}`}
             <span aria-hidden="true">↘</span>
           </a>
+          <a className="install-link" href="#first-launch">Пошаговая инструкция со снимками экрана ↓</a>
         </div>
+        <InstallGuide />
       </section>
 
       <section className="section updates-section" aria-labelledby="support">
@@ -292,7 +270,7 @@ export default function FrontPage({ light = false }: { light?: boolean }) {
             <h3>macOS не открывает PTT2me</h3>
             <p>
               Если macOS не может проверить разработчика, следуйте{" "}
-              <a href="#install"><u>инструкции по первому запуску</u></a>.
+              <a href="#blocked"><u>инструкции по первому запуску</u></a>.
               Если предупреждение говорит, что приложение повреждено или может
               навредить Mac, не открывайте его.
             </p>
