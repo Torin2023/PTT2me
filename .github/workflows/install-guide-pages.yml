@@ -1,0 +1,83 @@
+name: Publish installation guide from verified main 0415512
+on:
+  push:
+    branches: [codex/install-guide-pages-0415512]
+permissions:
+  contents: read
+jobs:
+  package:
+    name: Build site with unchanged published updates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the exact merged site
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 041551219bd4ac54b562c027bb79455ae7c850a5
+          persist-credentials: false
+      - name: Match the previous deployment and current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/Torin2023/PTT2me/commits/main --jq .sha)" = "$(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD:updates)" = 7d43ca4af56cfa8f9671b7aa7cbc5fa62122993d
+          test "$(git rev-parse HEAD:models)" = 3f4c5614741a0f2dca51154b3c35b18c31ff3f2b
+          cmp updates/channels/stable.json updates/releases/3.1.1.json
+          curl -fsSL --retry 3 https://torin2023.github.io/PTT2me/channels/stable.json | cmp - updates/channels/stable.json
+
+      - name: Select exact Node.js runtime
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22.24.0
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: Install locked site dependencies
+        working-directory: site
+        run: npm ci
+
+      - name: Build and test the product site
+        working-directory: site
+        env:
+          GITHUB_PAGES_BASE_PATH: /PTT2me
+        run: npm test
+
+      - name: Lint the product site
+        working-directory: site
+        run: npm run lint
+
+      - name: Export the static GitHub Pages site
+        working-directory: site
+        env:
+          GITHUB_PAGES_BASE_PATH: /PTT2me
+          GITHUB_PAGES_ORIGIN: https://torin2023.github.io
+        run: npm run export:pages
+
+      - name: Assemble site and signed update records
+        run: scripts/assemble-pages-artifact.sh site/pages-dist updates pages-artifact
+
+      - name: Upload the complete Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: pages-artifact
+
+  deploy:
+    name: Publish install guide
+    needs: package
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Confirm main still matches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api repos/Torin2023/PTT2me/commits/main --jq .sha)" = 041551219bd4ac54b562c027bb79455ae7c850a5
+      - name: Deploy validated Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
