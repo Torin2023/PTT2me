@@ -134,7 +134,7 @@ test("exports a deployable static site without the server bundle", async () => {
     const html = await readFile(join(outputDirectory, "index.html"), "utf8");
     const light = await readFile(join(outputDirectory, "new", "index.html"), "utf8");
     for (const page of [html, light]) {
-      assert.match(page, /Preview 3\.1\.1/);
+      assert.match(page, /Preview 3\.1\.2/);
       assert.match(page, /\/PTT2me\/_next\/static\//);
       assert.doesNotMatch(page, /<script\b/i);
       assert.doesNotMatch(page, /rel="modulepreload"/i);
@@ -154,10 +154,10 @@ test("exports a deployable static site without the server bundle", async () => {
       assert.doesNotMatch(page, /\bid="B:\d+"/i);
       assert.doesNotMatch(page, /data-vinext-streamed-icon/i);
       assert.match(page, /Справка….*Интернет не нужен/);
-      assert.match(page, /Постобработка текста/);
+      assert.match(page, /Форматирование чисел и дат/);
       assert.match(page, /По умолчанию она выключена/);
       assert.match(page, /Дата: 23\.12\.2026/);
-      const current = "https://github.com/Torin2023/PTT2me/releases/download/v3.1.1/PTT2me-3.1.1-full-macos-arm64.dmg";
+      const current = "https://github.com/Torin2023/PTT2me/releases/download/v3.1.2/PTT2me-3.1.2-full-macos-arm64.dmg";
       assert.deepEqual([...page.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]), [current]);
       const install = page.match(/<section[^>]*id="install"[\s\S]*?<\/section>/)?.[0] ?? "";
       const guide = install.slice(install.indexOf('id="first-launch"'));
