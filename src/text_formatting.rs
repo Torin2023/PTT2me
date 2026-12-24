@@ -1,5 +1,6 @@
 //! Conservative local formatting of already-recognized text. No model, network,
-//! dictionary or history. Only explicit labels are acted on.
+//! dictionary or history. Explicit labels and narrowly scoped numeric-only
+//! utterances are acted on.
 #[path = "text_formatting_grammar.rs"]
 mod grammar;
 use grammar::*;
@@ -143,6 +144,67 @@ fn index(s: &str) -> String {
         Some(format!("{}{out}", &c["prefix"]))
     })
 }
+/// A whole utterance containing an archive identifier. GigaAM often emits
+/// chunks of already recognised digits instead of the spoken digit words.
+/// Do not parse arbitrary numeric substrings embedded in ordinary prose.
+fn grouped_identifier(s: &str) -> Option<String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = R.get_or_init(|| {
+        let h = r"[ \t\u{00a0}\u{202f}]";
+        // A comma without following whitespace may be a decimal separator.
+        let group = format!(r"[0-9]+(?:(?:{h}+|{h}*,{h}+)[0-9]+)*");
+        let label = format!(
+            r"(?:(?:фонд|опись|дело|лист|том|короб){h}+(?:номер|№)|архивный{h}+номер|номер|индекс|по{h}+цифрам|цифра{h}+за{h}+цифрой)"
+        );
+        Regex::new(&format!(
+            r"(?i)^(?P<prefix>{h}*(?P<label>{label})?(?:{h}*[:№])?{h}*)(?P<left>{group})(?:(?P<slash>{h}*/{h}*)(?P<right>{group}))?(?P<suffix>[.!?;]?{h}*)$"
+        ))
+        .unwrap()
+    });
+    let c = r.captures(s)?;
+    let left = &c["left"];
+    let right = c.name("right").map(|m| m.as_str());
+    let chunks = |part: &str| {
+        part.split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let left_chunks = chunks(left);
+    let right_chunks = right.map(chunks).unwrap_or_default();
+    if left_chunks.len() == 1 && right_chunks.len() <= 1 {
+        return None;
+    }
+    let all = left_chunks.iter().chain(&right_chunks).collect::<Vec<_>>();
+    let label = c.name("label").is_some() || c["prefix"].contains('№');
+    if !label {
+        // A bare phrase has no identifier label. Avoid short enumerations,
+        // decimal amounts and conventional thousands-grouped numbers. The
+        // opt-in mode accepts a clear digit-by-digit sequence, or short chunks
+        // separated by spaces; comma-separated multi-digit chunks require
+        // a leading zero or a slash.
+        let single_digits = all.len() >= 4 && all.iter().all(|v| v.len() == 1);
+        let short_chunks = all.len() >= 3
+            && all.iter().all(|v| v.len() <= 2)
+            && (!s.contains(',') || all[0].starts_with('0') || right.is_some());
+        if !single_digits && !short_chunks {
+            return None;
+        }
+    } else if all.len() == 2 && s.contains(',') && all.iter().any(|v| v.len() > 1) {
+        // "Номер: 12, 34" or "По цифрам: 12, 34" can be a numbered list.
+        return None;
+    }
+    let joined_left = left_chunks.concat();
+    let joined_right = right_chunks.concat();
+    let mut result = format!("{}{joined_left}", &c["prefix"]);
+    if let Some(slash) = c.name("slash") {
+        result.push_str(slash.as_str());
+        result.push_str(&joined_right);
+    }
+    result.push_str(&c["suffix"]);
+    Some(result)
+}
+
 fn fields(s: &str) -> String {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = R.get_or_init(|| {
@@ -253,12 +315,22 @@ fn dates(s: &str) -> String {
     })
 }
 
-/// Format explicitly announced numbers and complete dates. Ordinary dictation
-/// stays unchanged. Already written numbers, separators and zeros are preserved.
+/// Format explicitly announced numbers, numeric-only identifiers and complete
+/// dates. Ordinary prose stays unchanged; never add, drop or reorder digits.
 pub(crate) fn format_dictated_text(text: &str) -> String {
     // Avoid scanning unexpectedly large inputs; keep the original text.
     if text.len() > 64 * 1024 || text.contains(['\n', '\r', '«', '»', '"', '`', '“', '”']) {
         return text.to_owned();
+    }
+    // ASCII digit chunks must be considered before the explicit-marker fast
+    // path: the recogniser may produce only digits, commas and spaces.
+    if let Some(identifier) = text
+        .bytes()
+        .any(|b| b.is_ascii_digit())
+        .then(|| grouped_identifier(text))
+        .flatten()
+    {
+        return identifier;
     }
     // The overwhelmingly common ordinary dictation takes the fast path, avoiding
     // initialization of the numeric grammar and all regex work.
@@ -306,6 +378,55 @@ mod tests {
             ),
         ] {
             check(a, b);
+        }
+    }
+
+    #[test]
+    fn grouped_archive_identifiers_from_real_recognition() {
+        for (a, b) in [
+            ("04 42 13/5.", "044213/5."),
+            ("Номер 04 42 1 3 05.", "Номер 04421305."),
+            ("0, 3, 1, 6, 7, 1.", "031671."),
+            ("Дело номер: 03 1 6 7 1.", "Дело номер: 031671."),
+            ("Номер: 00 55 55 20.", "Номер: 00555520."),
+            ("Опись № 00 12/0 3.", "Опись № 0012/03."),
+            ("По цифрам: 04 42 13/5.", "По цифрам: 044213/5."),
+            ("1 2 3 4.", "1234."),
+            ("12 34 56.", "123456."),
+            ("0, 0, 5, 5, 5, 5, 2, 0.", "00555520."),
+            ("Номер: 03\u{00a0}1\u{202f}6 7 1.", "Номер: 031671."),
+            ("  04 42 13 / 5.  ", "  044213 / 5.  "),
+            ("044213/5.", "044213/5."),
+            ("Номер: 00123.", "Номер: 00123."),
+        ] {
+            check(a, b);
+        }
+    }
+
+    #[test]
+    fn grouped_identifiers_do_not_change_ambiguous_or_non_identifier_text() {
+        for s in [
+            "1,23.",
+            "1, 2.",
+            "1, 2, 3.",
+            "12, 34.",
+            "По цифрам: 12, 34.",
+            "Номер: 12, 34.",
+            "1 234 567.",
+            "12, 34, 56.",
+            "04 42 13/5/2.",
+            "0, 3, 1, 6, 7, 1.5",
+            "0, 3, 1, 6, 7, 1, неизвестно.",
+            "В архиве дело номер: 03 1 6 7 1.",
+            "Сумма 1 234 567 рублей.",
+            "Дата: 04.12.2026.",
+            "12:34.",
+            "Номер: 1,23.",
+            "Номер: 1, 23 рубля.",
+            "Номер: 03 1 6 7 1, опись 2.",
+            "0, 3, 1, 6, 7, 1\n",
+        ] {
+            check(s, s);
         }
     }
 
