@@ -2,7 +2,7 @@
 
 **[Скачать актуальную Preview-версию и прочитать инструкцию по установке](https://torin2023.github.io/PTT2me/#install)** · [Все выпуски на GitHub](https://github.com/Torin2023/PTT2me/releases)
 
-**Текущий Pre-release на GitHub: [PTT2me 3.1.1 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v3.1.1).**
+**Текущий Pre-release на GitHub: [PTT2me 3.1.2 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v3.1.2).**
 
 PTT2me is a minimal, fully local macOS menu-bar app: hold Fn/Globe, speak,
 release the key, and the recognized text is inserted at the cursor's
@@ -16,7 +16,7 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 ## Requirements and workflow
 
 - Apple Silicon (`arm64`) Mac
-- macOS 15 Sequoia or newer for PTT2me 3.1.1 Preview
+- macOS 15 Sequoia or newer for PTT2me 3.1.2 Preview
 
 For a first installation, use the Full package from the website. The signed
 update channel also offers Full when an existing installation has only the v3
@@ -133,7 +133,7 @@ PTT2me <version>
   500 мс
   750 мс
 Пробел в конце фразы
-Постобработка текста
+Форматирование чисел и дат
 Восстановление буфера
   250 / 500 / 750 / 1000 мс
 Распознавание
@@ -169,9 +169,10 @@ ASCII space to each non-empty recognized phrase after trimming outer
 whitespace. The option persists across application restarts. Recognition
 punctuation is unchanged by this setting.
 
-`Постобработка текста` is disabled by default and persists across restarts.
-Enable it to format explicitly dictated numbers and dates, e.g. `По цифрам: 0, 0, 5` → `По цифрам: 005`,
-`Дата: 23 декабря 2026 года` → `Дата: 23.12.2026`. Ambiguous phrases remain unchanged.
+`Форматирование чисел и дат` is disabled by default and persists across restarts.
+Enable it to format numbers, identifiers and complete dates without a voice command.
+For example, `Номер ноль четыре сорок два тринадцать дробь пять` → `Номер 044213/5`,
+`23 декабря 2026 года` → `23.12.2026`. Explicit lists remain separate; ambiguous number groups retain their boundaries.
 When disabled, the original recognized text is inserted. The model and latency profile are unchanged; text formatting stays offline.
 
 `Распознавание` selects the balanced (2 threads, default) or fast (4 threads)
