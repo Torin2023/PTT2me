@@ -160,6 +160,15 @@ test("exports a deployable static site without the server bundle", async () => {
       const current = "https://github.com/Torin2023/PTT2me/releases/download/v3.1.1/PTT2me-3.1.1-full-macos-arm64.dmg";
       assert.deepEqual([...page.matchAll(/href="([^"]+\.dmg)"/g)].map((match) => match[1]), [current]);
       const install = page.match(/<section[^>]*id="install"[\s\S]*?<\/section>/)?.[0] ?? "";
+      const guide = install.slice(install.indexOf('id="first-launch"'));
+      assert.match(guide, /Файл „PTT2me“ не был открыт[\s\S]+«Готово»[\s\S]+«Всё равно открыть»[\s\S]+Открыть файл „PTT2me“[\s\S]+Touch ID/);
+      assert.match(guide, /Добавьте PTT2me через кнопку «\+»[\s\S]*?«Программы»[\s\S]*?PTT2me[\s\S]*?«Открыть»[\s\S]*?«Перезапустить»/);
+      for (const name of ["finder", "blocked", "security", "confirm", "access", "input-monitoring", "add-app", "input-enabled", "restart", "microphone", "ready"]) {
+        const file = `assets/install/${name}.png`;
+        assert.ok(guide.includes(`src="/PTT2me/${file}"`));
+        assert.ok(guide.includes(`href="/PTT2me/${file}"`));
+        assert.ok((await readFile(join(outputDirectory, file))).length > 0);
+      }
       assert.match(install, /macOS 15 Sequoia или новее/);
       assert.doesNotMatch(page, /compatibility-(?:download|macos-13-14)|macOS\s+(?:13|14)\b|\b(?:1\.(?:x|0\.5|1\.[01])|2\.0\.[1-4])\b|с предыдущих версий/);
       assert.ok(install.includes(current), "the current download belongs to the installation section");
