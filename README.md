@@ -2,7 +2,7 @@
 
 **[Скачать актуальную Preview-версию и прочитать инструкцию по установке](https://torin2023.github.io/PTT2me/#install)** · [Все выпуски на GitHub](https://github.com/Torin2023/PTT2me/releases)
 
-**Текущий Pre-release на GitHub: [PTT2me 3.1.0 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v3.1.0).**
+**Текущий Pre-release на GitHub: [PTT2me 3.1.1 Preview](https://github.com/Torin2023/PTT2me/releases/tag/v3.1.1).**
 
 PTT2me is a minimal, fully local macOS menu-bar app: hold Fn/Globe, speak,
 release the key, and the recognized text is inserted at the cursor's
@@ -16,7 +16,7 @@ The previous pasteboard is restored unless newer contents appeared meanwhile.
 ## Requirements and workflow
 
 - Apple Silicon (`arm64`) Mac
-- macOS 15 Sequoia or newer for PTT2me 3.1.0 Preview
+- macOS 15 Sequoia or newer for PTT2me 3.1.1 Preview
 
 For a first installation, use the Full package from the website. The signed
 update channel also offers Full when an existing installation has only the v3
