@@ -265,7 +265,7 @@ mod tests {
             controller
                 .current()
                 .prepare_text("Встретимся 1 января 2026 года.".into()),
-            "Встретимся 1 января 2026 года."
+            "Встретимся 01.01.2026."
         );
         assert!(!controller.current().append_space);
         assert_eq!(

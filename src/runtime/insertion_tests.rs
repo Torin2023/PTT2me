@@ -260,4 +260,31 @@ fn queued_output_snapshots_opt_in_formatting_without_changing_append_space() {
     assert_eq!(third.text, text);
     assert!(third.append_space);
     assert_eq!(second.text, "Дата: 29.02.2024.");
+
+    // Exercise the same output path used for recognition and insertion, with
+    // the actual examples reported on 3.1.1, not only artificial speech cues.
+    for (input, expected) in [
+        ("04 42 13/5.", "044213/5."),
+        ("Номер 04 42 1 3 05.", "Номер 04421305."),
+        ("0, 3, 1, 6, 7, 1.", "031671."),
+        ("Дело номер: 03 1 6 7 1.", "Дело номер: 031671."),
+        (
+            "Номер ноль четыре сорок два тринадцать дробь пять.",
+            "Номер 044213/5.",
+        ),
+        ("Номера сорок два, тринадцать и пять.", "Номера 42, 13 и 5."),
+        (
+            "Двадцать третье декабря две тысячи двадцать шестого года.",
+            "23.12.2026.",
+        ),
+    ] {
+        prefs.postprocess = false;
+        let disabled = QueuedInsertion::from_recognition(4, input.into(), prefs);
+        assert_eq!(disabled.text, input);
+        prefs.postprocess = true;
+        let enabled = QueuedInsertion::from_recognition(5, input.into(), prefs);
+        assert_eq!(enabled.text, expected);
+        assert!(enabled.append_space);
+        assert_eq!(disabled.text, input);
+    }
 }
