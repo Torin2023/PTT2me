@@ -29,7 +29,7 @@ use crate::state::{AppStatus, PermissionKind};
 use crate::updater::{ArtifactKind, RetryAction, TransferProgress, UpdateFailure, UpdaterState};
 
 const CHECK_FOR_UPDATES_TITLE: &str = "Проверить обновления";
-const POSTPROCESS_TITLE: &str = "Постобработка чисел";
+const POSTPROCESS_TITLE: &str = "Форматирование чисел и дат";
 const TRAILING_SPACE_TITLE: &str = "Пробел в конце фразы";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
